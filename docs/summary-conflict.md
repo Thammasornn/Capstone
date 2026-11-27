@@ -34,8 +34,10 @@ Main Chat (coordinator) จะส่งสรุปมาให้ sub-chat "sum
   - หน้าห้องขึ้น "ไม่มีคาบเรียนตอนนี้" ทั้งที่มีนักศึกษาในห้อง · สาเหตุ (ตรวจบน uat): INT201-001 มีคาบ 27 พ.ย. 00:38–02:33 (กดเริ่มคาบหลังเที่ยงคืน) สถานะ completed ขาด 12 คน → หน้าห้องไม่แสดงคาบ completed · start-now ได้ 409 เพราะ UNIQUE (`section_id`, `session_date`) + กฎ 1 กลุ่ม 1 คาบต่อวัน · extend คาบที่จบแล้วไม่ได้
   - เลือกทาง 2 + ข้อ 4 (เปิดคาบเดิมซ้ำ + ย้ายห้อง) · ทางที่ไม่เลือก: ปลด UNIQUE ให้มีหลายคาบต่อวัน (ใหญ่เกินก่อน deadline 30 พ.ย.)
 - **ยังค้าง / ต้องทำต่อ:**
-  - ยังไม่ตรวจ: ผล CD / uat และทดสอบเปิดคาบซ้ำ / ย้ายห้องจริง (BE + FE) — coordinator ให้ DevOps ตรวจอยู่
-  - `devops/cd/deploy.sh`, `devops/cd/setup.sh` ยังค้างใน working tree (ของ DevOps รอผู้ใช้ตัดสิน · ไม่ได้ push)
+  - ผล CD / uat (DevOps ตรวจจากภายนอกถึง 23:35): ✅ frontend ใหม่ขึ้น 23:34 (bundle `index-BqAdXHkZ` มีข้อความ "เปิดคาบอีกครั้ง" / "ย้ายมาห้องนี้") · ✅ หน้าเว็บ 200 · `/api/me` 401 (CORS ถูก) · `/api/internal` 404 · test-accounts 19 บัญชี · ⚠️ ระหว่างสลับ pod ได้ 503 ประมาณ 40 วินาที (23:34:27–23:35:06) แล้วกลับปกติ
+  - ยืนยันจากภายนอกไม่ได้: backend เป็นรุ่น `628203e` ขึ้นไปหรือยัง → ผู้ใช้รัน `deploy.sh status` บน VM
+  - ยังไม่ทดสอบ: login admin และเปิดคาบซ้ำ / ย้ายห้องจริง (BE + FE รวม) → ผู้ใช้ทดสอบเองใน browser
+  - `devops/cd/deploy.sh`, `devops/cd/setup.sh` (disk guard ของ DevOps) ยังพักค้างใน working tree รอผู้ใช้ตัดสิน · ไม่ได้ push · รอบนี้ DevOps ไม่ได้แก้ / commit อะไร
   - test อัตโนมัติผ่านแล้ว แต่ยังไม่ได้กดจริงทั้ง flow บน uat (FE ทดสอบหน้าจอตอน BE ยังไม่เสร็จ ได้ 409)
   - `./dev.sh test` ยังไม่รัน `mvn test` (แค่ compile) → test ใหม่ของ backend ไม่ถูกรันใน `dev.sh test` / ก่อน push
   - `docs/database/database-design.md` (~บรรทัด 321) ยังไม่บอก `startMode` / การเปิดคาบซ้ำ — ยังไม่สั่งแก้
