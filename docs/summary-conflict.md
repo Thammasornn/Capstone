@@ -20,6 +20,20 @@ Main Chat (coordinator) จะส่งสรุปมาให้ sub-chat "sum
 
 ## บันทึก
 
+### 2026-11-28 — แก้เอกสารข้อมูลทดสอบที่ล้าสมัย (DB + devops README) (ต่อจาก `05d14cf` · DB `c59e32a` · ยังไม่ push)
+> ผู้ใช้สั่ง DB โดยตรง (ไม่ผ่าน coordinator) · ยังไม่ push
+- **แก้อะไร:**
+  - DB `c59e32a`:
+    - `backend/db/README.md`: ขั้น 04 ใช้ `git archive` แทน `git pull` ใน clone ของ CD + ระบุว่าเป็นไฟล์เก่า
+    - `devops/README.md` (DB แก้แทน DevOps เพราะผู้ใช้สั่งตรง · แค่หัวข้อกล้อง Pi 2 บรรทัด + changelog · ไม่แตะขั้น deploy): mock INT201-001 → ข้อมูลเดโมปัจจุบัน · "embedding ใน 02 เป็นไบต์สุ่ม" → 02 ไม่มีข้อมูลใบหน้า
+  - DB ตรวจ: assertions ผ่าน · smoke 15/15 · backend test 10/10 · `/api/test-accounts` 19 บัญชี
+- **ปัญหา / conflict ที่เจอ:**
+  - ⚠️ commit แตะ `backend/db/` (แม้แก้แค่ README) → พอ push แล้ว **CD uat จะหยุด (blocked)** จนผู้ใช้รัน `ALLOW_DB_CHANGE=1 deploy.sh uat`
+  - DB แก้ไฟล์ของ area DevOps (`devops/README.md`) เอง เพราะผู้ใช้สั่งตรง
+- **ยังค้าง / ต้องทำต่อ:**
+  - รอ push · หลัง push ผู้ใช้รัน `ALLOW_DB_CHANGE=1 deploy.sh uat` (ไม่มี SQL ต้องรัน — เปลี่ยนแค่ README)
+  - ยังค้างจากรายการก่อน: ผู้ใช้ตรวจรุ่น backend (`deploy.sh status`) + ลองเปิดคาบซ้ำ / ย้ายห้องจริงใน browser · `devops/cd/deploy.sh`, `devops/cd/setup.sh` ยังค้างใน working tree
+
 ### 2026-11-27 — เปิดคาบเดิมของวันนี้อีกครั้ง / ย้ายห้อง (BE + FE) (`864805d..05d14cf`)
 > ผู้ใช้สั่ง coordinator → ส่ง BE + FE เมื่อ 2026-11-27 ~23:30 · push แล้วโดย coordinator (ผู้ใช้สั่ง "Push it") · 8 commit: BE `628203e`, FE `6091484` + log `e96bbf8`, `899da83`, `635614a`, `1b5e4b7`, `a1cc998`, `05d14cf` · ก่อน push `./dev.sh test` ผ่าน 8 ขั้น + `mvn test` ผ่าน · `main` ไม่มี commit ที่ `Dev` ขาด · ไม่มี conflict · ไม่แตะ `backend/db/` → CD ไม่ควร block
 - **commit แล้ว:**
