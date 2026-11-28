@@ -171,13 +171,13 @@ curl http://cp26ms3.sit.kmutt.ac.th/uat/api/auth/login -H 'Content-Type: applica
 
 **a) `NEW_STUDENT_PASSWORD` ลง `secrets/uat.env`** — คำสั่งในหัวข้อ "ข้อควรรู้" (ไม่แสดงค่า · ไม่เขียนทับ) · หยุดก่อนบรรทัด `deploy.sh uat` (ทำในข้อ d ทีเดียว)
 
-**b) ~~ดาวน์โหลดโมเดล MiniFASNet~~ — ไม่ต้องทำแล้ว (เลิกใช้ 2026-11-27)** · คำสั่งด้านล่างยังใช้ตรวจ / ดาวน์โหลด YOLO + SFace ได้ (ไฟล์ที่ hash ตรงจะข้าม)
+**b) ดาวน์โหลด / ตรวจโมเดล** (`fetch-models.sh` ของ `origin/Dev` · ไฟล์ที่ hash ตรงจะข้าม)
 ```bash
 git -C ~/bangmod-cd/repo fetch -q origin && git -C ~/bangmod-cd/repo log --oneline -1 origin/Dev   # ต้องเป็น commit ล่าสุดที่ push
 rm -rf /tmp/models-up && mkdir -p /tmp/models-up \
   && git -C ~/bangmod-cd/repo archive origin/Dev devops/models/fetch-models.sh | tar -x -C /tmp/models-up \
   && bash /tmp/models-up/devops/models/fetch-models.sh
-ls -l /opt/bangmod/models          # ต้องมี yolov8n-face-pose.pt และ face_recognition_sface_2021dec.onnx
+ls -l /opt/bangmod/models          # yolov8n-face-pose.pt, face_recognition_sface_2021dec.onnx, 2.7_80x80_MiniFASNetV2.onnx
 ```
 
 **c) reset DB uat เป็น seed เดโมชุดใหม่** — ทำตาม `backend/db/README.md` หัวข้อ "reset uat ให้เป็นข้อมูลชุดนี้" (สำรอง `pg_dump` → ล้าง schema → `init-db.sh uat --seed`) · ⚠️ ลบข้อมูล uat ทั้งหมด **รวมใบหน้าที่ลงทะเบียนไว้** · เก็บชื่อไฟล์สำรอง (`$F`) ไว้ · ข้ามบรรทัด `rollout restart` / `deploy.sh` ในหัวข้อนั้นได้ (ทำในข้อ d)
@@ -285,7 +285,9 @@ login admin ใน browser ที่ `https://bscit.sit.kmutt.ac.th/capstone26/c
 | `yolov8n-face-pose.pt` (6.1 MB) | YOLOv8n **PoseModel** 1 class (ใบหน้า) + **5 จุด** (ตา 2, จมูก, มุมปาก 2) · เทรนด้วย ultralytics 8.0.66 บน WIDER FACE | [derronqi/yolov8-face](https://github.com/derronqi/yolov8-face) (ไฟล์ yolov8n ใน Google Drive) · **GPL-3.0** | `d545bf1a…e626ca` |
 | `face_recognition_sface_2021dec.onnx` (36.9 MB) | SFace → embedding 128 มิติ | [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) · Apache-2.0 | `0ba9fbfa…c34e79` |
 
-ใช้แค่ 2 ไฟล์นี้ · MiniFASNet (`minifasnet_v2.onnx`, `minifasnet_v1se.onnx` · anti-spoofing) **เลิกใช้แล้ว 2026-11-27** — deploy ไม่ต้องมี และ `fetch-models.sh` ไม่ดาวน์โหลดแล้ว · ไฟล์เดิมใน `/opt/bangmod/models` บน VM ลบได้เมื่อ ai-service รุ่นที่ไม่มี anti-spoofing ขึ้นแล้ว (ดู Changelog 2026-11-27)
+| `2.7_80x80_MiniFASNetV2.onnx` (1.7 MB) | MiniFASNetV2 · anti-spoofing (ลงทะเบียน + กล้องห้อง) | Silent-Face-Anti-Spoofing (minivision-ai) แปลง ONNX โดย uniface · [yakhyo/uniface-weights](https://huggingface.co/yakhyo/uniface-weights) (pin `cbe2dcc`) · Apache-2.0 | `b32929ad…463907` |
+
+anti-spoofing (env ใน `k8s/base/ai-service.yaml`, ตั้งแต่ `864805d`): `ANTISPOOF` = `log` (ค่าเริ่มต้น · คิดคะแนน + บันทึก ไม่ปฏิเสธ) / `on` (ปฏิเสธเมื่อคะแนน < `ANTISPOOF_MIN_REAL` 0.7 · โหลดโมเดลไม่ได้ = ปฏิเสธทุกภาพ) / `off` · ไฟล์ `minifasnet_v1se.onnx` เลิกใช้ · `minifasnet_v2.onnx` เดิม = ไฟล์เดียวกับ `2.7_80x80_MiniFASNetV2.onnx` (hash ตรง)
 
 hash เต็มอยู่ใน `models/fetch-models.sh` · ตรวจแล้วว่าเป็น PoseModel ที่ `kpt_shape` = 5 จุด (อ่านจาก metadata ในไฟล์)
 **ใช้ YOLO face แบบ detection อย่างเดียวไม่ได้** (เช่น `lindevs/yolov8-face` เป็น `DetectionModel` ไม่มีจุดบนหน้า) — `ai-service` จะ error "YOLO model ไม่มี keypoints" เพราะ SFace ต้องใช้ 5 จุดจัดหน้า (alignCrop)
@@ -404,6 +406,47 @@ kubectl run nettest --rm -it --restart=Never --image=busybox:1.36 -- nc -vz -w 5
 ```
 สรุป: วันเดโม **ใช้ Tailscale** (ทำงานแล้ว ไม่ขึ้นกับว่าอยู่วงไหน) · วงเดียวกันเป็นงานหลังเดโม
 
+**เดโมกันภาพหลอก ให้กรรมการดู (~5 นาที · ห้อง 4303 · uat)** — image เดียว สลับโหมดด้วย env `ANTISPOOF` (ไม่ต้องมี 2 version / 2 image · โมเดล 1.7 MB ไม่กินดิสก์เพิ่ม)
+
+| เวลา | ทำอะไร |
+|---|---|
+| 0:00–0:30 | อธิบายลำดับ: กล้อง → YOLO หาใบหน้า → ตรวจคุณภาพ → **anti-spoofing (MiniFASNetV2)** → SFace จับคู่ → เช็คชื่อ |
+| 0:30–1:45 | **รอบ A — ไม่ปฏิเสธภาพหลอก** (`ANTISPOOF=log` = ค่าปกติ): ถือรูปนักศึกษา **X** บนมือถือหน้ากล้อง → X ถูกเช็คชื่อ (ระบบโดนหลอก) · จอข้าง ๆ เปิด log ให้เห็นคะแนน liveness ต่ำ |
+| 1:45 | คนที่ VM สลับเป็น `on` (คำสั่งด้านล่าง) |
+| 1:45–2:45 | ระหว่างรอ pod ใหม่: เปิดตารางผลวัดที่เตรียมไว้ (BPCER / APCER ต่อเกณฑ์ 0.5–0.9 จาก `tools/eval_recognition.py`) |
+| 2:45–4:15 | **รอบ B — ปฏิเสธภาพหลอก** (`on`): รูปนักศึกษา **Y** (ไม่ใช่ X — X เช็คชื่อไปแล้ว) → ไม่ถูกเช็คชื่อ · log ขึ้น `ไม่ส่ง (ภาพหลอก…)` · คนจริงยืนหน้ากล้อง → เช็คชื่อได้ |
+| 4:15–5:00 | ปัญหาที่ยังต้องหาคำตอบ (รายการด้านล่าง) |
+
+```bash
+# จอข้าง ๆ (รอบ A และ B): ผลจับคู่ + คะแนน liveness ของแต่ละคน
+kubectl -n uat logs -f deploy/ai-service | grep --line-buffered -E 'student|ภาพหลอก|liveness'
+# สลับเป็น on (ไม่ต้อง sudo) · จับเวลาตอนซ้อม
+kubectl -n uat set env deploy/ai-service ANTISPOOF=on && kubectl -n uat rollout status deploy/ai-service --timeout=120s
+kubectl -n uat logs deploy/ai-service | grep 'anti-spoofing'      # ต้องเห็น "โหมด on"
+# หลังเดโม: กลับเป็นค่าปกติ
+kubectl -n uat set env deploy/ai-service ANTISPOOF=log && kubectl -n uat rollout status deploy/ai-service --timeout=120s
+```
+
+เตรียมก่อนวันเดโม:
+- ซ้อมสลับโหมด 1 รอบ แล้วจับเวลาที่ ai-service ขึ้นใหม่ · นานเกิน ~1 นาที = ใช้ทางสำรองข้อ 2 ด้านล่าง
+- ลงทะเบียนใบหน้า X และ Y ไว้ก่อน (คนละคน · ยังไม่เช็คชื่อในคาบที่จะเดโม) · เริ่มคาบห้อง 4303 ก่อนเข้าห้องเดโม
+- วัดผลด้วยภาพจริงจากกล้องห้อง 4303 (`tools/eval_recognition.py --spoof …` · วิธีใน `ai-service/README.md`) → ได้ตาราง BPCER / APCER ไปโชว์
+- **วันเดโมห้าม push ขึ้น `Dev`** — CD deploy ใหม่ = `ANTISPOOF` กลับเป็นค่าใน manifest (`log`) และ pod restart กลางเดโม
+- ตรวจดิสก์ VM: `df -h /` และ `docker system df` (เหลือน้อย → ดูแถว "ดิสก์เต็ม / pod ถูก Evicted" ก่อนลบอะไร)
+- ทำเช็คลิสต์กล้อง (ด้านบน) ให้ครบ 30 นาทีก่อนเดโม
+
+ทางสำรอง:
+1. อัดวิดีโอรอบ A + B ไว้ก่อน (เน็ต / กล้อง / Tailscale มีปัญหา = เปิดวิดีโอ)
+2. ไม่สลับโหมด: อยู่ `log` ตลอด เปิด log คู่กับหน้าห้อง → รูปบนมือถือได้ liveness ต่ำกว่า 0.7 แต่ยังเช็คชื่อ (log บอก "ถ้าเปิด on จะไม่ส่ง") · ไม่ต้อง restart แต่เห็นภาพน้อยกว่า
+
+ปัญหาที่ยังต้องหาคำตอบ (บอกกรรมการ):
+1. เกณฑ์ 0.7 ยังไม่ได้ปรับจากข้อมูลจริง → ต้องวัด BPCER (คนจริงถูกปฏิเสธ) / APCER (ภาพหลอกผ่าน) กับกล้องห้องจริง
+2. กล้อง Pi 720p + นั่งไกล = ใบหน้าเล็ก → crop 80×80 คุณภาพต่ำ คะแนนไม่น่าเชื่อ · แสงย้อน / แสงน้อยทำให้คนจริงถูกปฏิเสธ
+3. ยังไม่ได้ทดสอบการหลอกแบบอื่น: จอความละเอียดสูง, วิดีโอ, หน้ากาก, แว่น / หน้ากากอนามัย
+4. โมเดลเทรนจากกล้อง / ข้อมูลชุดอื่น · ใช้โมเดลตัวเดียว (ต้นฉบับใช้ V2 + V1SE รวมกัน)
+5. ภาระ CPU: ตรวจทุกใบหน้าทุกเฟรม · หลายคนในเฟรมช้าลงเท่าไร (ดู `/metrics`)
+6. โหมด `on` โหลดโมเดลไม่ได้ = ปฏิเสธทุกคน (fail closed) — ยอมรับความเสี่ยงนี้ในการใช้งานจริงไหม
+
 **ตัวอ่านกล้องของ ai-service** (`CAMERA_WORKER=true` ใน `k8s/base/ai-service.yaml`): อ่าน `rtsp://mediamtx.media.svc.cluster.local:8554/<stream_path>` ของทุกกล้องใน DB → เช็คชื่อผ่าน `/api/internal/**` + heartbeat (ป้าย "กล้องออนไลน์" เป็นสถานะจริงแล้ว: กล้องที่ไม่มี path ใน MediaMTX = `no_signal`) · ต้องมี `FACE_EMBEDDING_KEY` ใน `secret.env` (ค่าเดียวกับ backend) · ดูสถานะ:
 ```bash
 kubectl -n uat exec deploy/ai-service -- python -c "import urllib.request as u;print(u.urlopen('http://localhost:8080/cameras/status').read().decode())"
@@ -450,6 +493,12 @@ kubectl -n uat logs deploy/ai-service | grep -E 'camera|gallery'
 - HTTPS ตรงที่ VM (`https://cp26ms3.sit.kmutt.ac.th/capstone26/cp26ms3/<ns>/` · ใบจาก SITCertAuthCA) เตรียมไว้แล้วแต่ยังไม่เปิด — ขั้นตอนอยู่ในคอมเมนต์ของ `k8s/base/ingress.yaml` · ใช้ได้เฉพาะในคณะ / VPN และเครื่องที่ไม่ได้ติดตั้ง SITCertAuthCA จะขึ้นเตือน
 
 ## บันทึกการทำงาน (Changelog)
+
+### 2026-11-28 — ขั้นตอนเดโมกันภาพหลอก 5 นาที + ตารางโมเดลตาม `864805d`
+- **ทำอะไร:** หัวข้อ "เดโมกันภาพหลอก ให้กรรมการดู": image เดียว สลับ `ANTISPOOF` log → on ด้วย `kubectl set env` · ตารางเวลา 5 นาที (รอบ A ไม่ปฏิเสธ / รอบ B ปฏิเสธ · ใช้นักศึกษาคนละคน) · คำสั่งดู log คะแนน · สิ่งที่ต้องเตรียม (ซ้อมจับเวลา, ลงทะเบียน X / Y, วัด BPCER / APCER, ห้าม push วันเดโม, ตรวจดิสก์) · ทางสำรอง · ปัญหาที่ต้องหาคำตอบ 6 ข้อ · ตารางโมเดลเพิ่ม `2.7_80x80_MiniFASNetV2.onnx` + โหมด log / on / off แทนข้อความ "เลิกใช้" (ไม่ตรงกับโค้ดแล้ว)
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** เดโม 30 พ.ย. ต้องให้กรรมการเห็นความต่างระหว่างมี / ไม่มี anti-spoofing ในเวลา ~5 นาที โดยไม่เพิ่ม image (ดิสก์ VM จำกัด)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ข้อความ log ที่ใช้ grep อ่านจาก `ai-service/camera_worker.py`, `main.py`, `vision.py` ของ `864805d` · ยังไม่ได้ซ้อมบน VM (ไม่รู้เวลา restart ai-service) · `kubectl set env` ทำให้ Deployment ต่างจาก manifest จน CD deploy ครั้งถัดไป · รายการ Changelog 2026-11-27 "เอา MiniFASNet ออก" ถูก `864805d` แทนที่แล้ว
 
 ### 2026-11-28 — แก้คำอธิบายข้อมูล mock ในหัวข้อกล้อง Pi
 - **ทำอะไร:** หัวข้อทดสอบกล้อง Pi บน uat: เปลี่ยน "ข้อมูล mock ชุดเล็ก: INT201-001" เป็นข้อมูลเดโมปัจจุบัน (ห้อง 4303 มี INT203 จ. / INT201 อ. / INT202 ศ.) และ "embedding ใน `02` เป็นไบต์สุ่ม" เป็น "`02` ไม่มีข้อมูลใบหน้า / consent ต้องลงทะเบียนผ่านหน้าเว็บ"
