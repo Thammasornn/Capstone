@@ -20,8 +20,21 @@ Main Chat (coordinator) จะส่งสรุปมาให้ sub-chat "sum
 
 ## บันทึก
 
-### 2026-11-28 — แก้เอกสารข้อมูลทดสอบที่ล้าสมัย (DB + devops README) (ต่อจาก `05d14cf` · DB `c59e32a` · ยังไม่ push)
-> ผู้ใช้สั่ง DB โดยตรง (ไม่ผ่าน coordinator) · ยังไม่ push
+### 2026-11-28 — ขั้นตอนเดโมกันภาพหลอก 5 นาที + ตารางโมเดลตาม `864805d` (`c59e32a..ae7657f`)
+> จดอัตโนมัติจาก commit — รอรายงาน coordinator · push แล้ว: `origin/Dev` `05d14cf` → `ae7657f` (รวม `a1ef807`, `39998f0`, `c59e32a`, `94df32f` ของรายการก่อน ๆ)
+- **แก้อะไร:**
+  - DevOps `ae7657f` (`devops/README.md` อย่างเดียว): หัวข้อ "เดโมกันภาพหลอก ให้กรรมการดู" — image เดียว สลับ `ANTISPOOF` log → on ด้วย `kubectl set env` · ตารางเวลา 5 นาที (รอบ A ไม่ปฏิเสธ / รอบ B ปฏิเสธ · ใช้นักศึกษาคนละคน) · คำสั่งดู log คะแนน · สิ่งที่ต้องเตรียม (ซ้อมจับเวลา, ลงทะเบียน, วัด BPCER / APCER, ห้าม push วันเดโม, ตรวจดิสก์) · ทางสำรอง · คำถามที่ยังต้องหาคำตอบ 6 ข้อ · ตารางโมเดลเพิ่ม `2.7_80x80_MiniFASNetV2.onnx` + โหมด log / on / off (ปิดเรื่อง "ตารางโมเดลยังบอกว่าเลิกใช้" ที่ค้างจาก `864805d`)
+- **ปัญหา / conflict ที่เจอ:**
+  - push นี้พา `c59e32a` (แตะ `backend/db/README.md`) ขึ้นไปด้วย → **CD uat จะหยุด (blocked)** จนผู้ใช้รัน `ALLOW_DB_CHANGE=1 deploy.sh uat` (ไม่มี SQL ต้องรัน)
+  - `kubectl set env` ทำให้ Deployment ต่างจาก manifest จน CD deploy ครั้งถัดไป (ตั้งใจใช้เฉพาะตอนเดโม)
+  - รายการ changelog 2026-11-27 "เอา MiniFASNet ออก" ใน `devops/README.md` ถูก `864805d` แทนที่แล้ว
+- **ยังค้าง / ต้องทำต่อ:**
+  - ยังไม่ได้ซ้อมบน VM (ไม่รู้ว่า ai-service restart นานเท่าไร) · ซ้อมจับเวลาก่อนเดโม 30 พ.ย.
+  - ห้าม push วันเดโม (ตาม runbook)
+  - ยังค้างจากรายการก่อน: ผู้ใช้ตรวจรุ่น backend (`deploy.sh status`) + ลองเปิดคาบซ้ำ / ย้ายห้องจริงใน browser · `devops/cd/deploy.sh`, `devops/cd/setup.sh` ยังค้างใน working tree
+
+### 2026-11-28 — แก้เอกสารข้อมูลทดสอบที่ล้าสมัย (DB + devops README) (ต่อจาก `05d14cf` · DB `c59e32a`)
+> ผู้ใช้สั่ง DB โดยตรง (ไม่ผ่าน coordinator) · push แล้วใน `05d14cf..ae7657f` (รายการบน)
 - **แก้อะไร:**
   - DB `c59e32a`:
     - `backend/db/README.md`: ขั้น 04 ใช้ `git archive` แทน `git pull` ใน clone ของ CD + ระบุว่าเป็นไฟล์เก่า
