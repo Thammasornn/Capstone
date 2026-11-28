@@ -70,16 +70,16 @@ kubectl -n uat rollout restart deployment/backend && kubectl -n uat rollout stat
 
 ทดสอบกล้องครั้งถัดไป: รัน `03_demo_live_session.sql` อีกครั้ง (คาบใหม่ "ตอนนี้" ห้อง 4303 · ล้างผลเช็คชื่อของวันนี้)
 
-**เพิ่มบัญชีทีมเข้า uat ที่มีข้อมูลอยู่แล้ว** (ไม่อยากรัน `02` ใหม่เพราะจะลบใบหน้าที่ลงทะเบียนไว้) — `02` มีบัญชีทีมอยู่แล้ว ใช้ `04` เฉพาะ DB ที่ seed ไว้ก่อนหน้านี้:
+**`04_add_team_students.sql` (ไฟล์เก่า · ปกติไม่ต้องใช้)** — `02` ชุดปัจจุบันมีบัญชีทีมอยู่แล้ว และการ reset uat ด้านบนก็ใส่ให้ครบ · ใช้ `04` เฉพาะ DB ที่ seed ด้วย `02` รุ่นก่อน 2026-11-25 แล้วไม่อยากล้างข้อมูล · ไม่แตะ working tree ของ CD (ใช้ `git archive` แบบเดียวกับด้านบน):
 
 ```bash
-cd ~/bangmod-cd/repo && git pull --ff-only   # clone ของ CD บน VM (ต้องมี 04)
+git -C ~/bangmod-cd/repo fetch -q origin
+rm -rf /tmp/dbup && mkdir -p /tmp/dbup && git -C ~/bangmod-cd/repo archive origin/Dev backend/db | tar -x -C /tmp/dbup
 kubectl -n uat exec -i statefulset/postgres -- \
-  psql -U postgres -d bangmod_attendance -v ON_ERROR_STOP=1 < backend/db/04_add_team_students.sql
-ALLOW_DB_CHANGE=1 ~/bangmod-cd/bin/deploy.sh uat   # CD หยุดเพราะ commit แก้ backend/db/
+  psql -U postgres -d bangmod_attendance -v ON_ERROR_STOP=1 < /tmp/dbup/backend/db/04_add_team_students.sql
 ```
 
-`kubectl` บน VM ใช้ได้โดยไม่ต้อง sudo (`KUBECONFIG` ตาม `devops/README.md`) · `04` ตรวจก่อนว่ามีกลุ่มเรียน mock `INT201-001` — ไม่มี (เช่น Production) จะ error และไม่เพิ่มอะไร
+`kubectl` บน VM ใช้ได้โดยไม่ต้อง sudo (`KUBECONFIG` ตาม `devops/README.md`) · `04` ตรวจก่อนว่ามีกลุ่มเรียน mock `INT201-001` — ไม่มี (เช่น Production) จะ error และไม่เพิ่มอะไร · รันซ้ำได้ (ON CONFLICT DO NOTHING)
 
 **อัปเดต uat สำหรับ `05_attendance_import.sql` + `06_class_session_management.sql`** (นำเข้าผลเช็คชื่อ / คาบเรียน · schema อย่างเดียว ไม่ลบข้อมูล · รันซ้ำได้ทั้งคู่ — ถ้ารัน `05` ไปแล้วก็รันซ้ำได้) · รันบน VM ไม่ต้อง sudo · ลำดับ **05 → 06 → `ALLOW_DB_CHANGE` ครั้งเดียว**:
 
@@ -207,6 +207,12 @@ spring.jackson.time-zone=Asia/Bangkok
 - ถ้าจะใช้ Flyway: copy `01_schema.sql` เป็น `db/migration/V1__init_schema.sql` (ตัด `BEGIN;` / `COMMIT;` ออก) และวาง `02_seed_mock.sql` ไว้ใน location ที่เปิดเฉพาะ profile `local` / `uat`
 
 ## บันทึกการทำงาน (Changelog)
+
+### 2026-11-28 — แก้ขั้น `04` ใน README ให้ไม่แตะ clone ของ CD
+- **ทำอะไร:** หัวข้อ `04_add_team_students.sql` เปลี่ยนจาก `cd ~/bangmod-cd/repo && git pull --ff-only` เป็น `git archive origin/Dev` → `/tmp/dbup` (แบบเดียวกับขั้น reset uat) · ระบุว่าเป็นไฟล์เก่า ปกติไม่ต้องใช้ เพราะ `02` ชุดปัจจุบันมีบัญชีทีมแล้ว · เอา `ALLOW_DB_CHANGE` ออกจากขั้นนี้ (ไม่เกี่ยวกับการรัน `04`)
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** ตรวจบัญชี / ข้อมูลทดสอบเทียบกับเอกสาร (2026-11-28) — `git pull` ใน clone ของ CD เปลี่ยน working tree ที่ CD ใช้ deploy
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ตรวจรอบเดียวกัน: seed ใหม่วันนี้ → assertions ผ่าน · `./dev.sh smoke` 15/15 · backend test รวม `SessionReopenDbTest` (TEST_DB_URL) 10/10 · login ทุกบัญชีที่ README ระบุได้ · `/api/test-accounts` 19 บัญชี
 
 ### 2026-11-26 — ข้อมูลเดโม 5 วิชา + นักศึกษา 288 / 099
 - **ทำอะไร:** เขียน `02_seed_mock.sql` ใหม่ให้มี 5 วิชา (INT201–INT205 กลุ่ม 001 อาจารย์ supawadee.c สอนทั้งหมด) 9–13 คนต่อวิชา · นักศึกษา 17 คน: ทีม 3 + `66130500288` / `66130500099` (ชื่อ placeholder) + dummy `66139900001`–`012` (ชื่อสมมติ) · ห้อง 4303 มี INT201 (อังคาร), INT202 (ศุกร์ ตรงเวลา 10 นาที), INT203 (จันทร์ ตรงเวลา 30 นาที) ไม่ชนกัน · INT204 ห้อง 4301, INT205 ห้อง 4302 · ทุกวิชามี 4 คาบที่จบแล้วพร้อมผลเช็คชื่อ (สถานะคิดจากเวลาเข้า + กติกาวิชา) · คาบวันนี้ที่เลิกไปแล้วตอนรันไม่สร้าง · `03`: ห้อง 4303 มีคาบวิชาอื่นช่วงเวลานั้นอยู่แล้ว → แจ้ง NOTICE ไม่สร้าง (ไม่ error · init-db.sh ไปต่อได้) · `assertions.sql`: จำนวนใหม่ (17 / 5 / 232), 4 คาบ completed ต่อวิชา, 9–13 คนต่อวิชา, ห้องไม่ชน (ตารางเรียน + รายคาบ), สถานะตรงกับเวลาเข้า, แถวสาธิตสาย 288 และระดับเสี่ยงใน INT201 · README: ตารางวิชา / บัญชี / จำนวนแถว / ขั้น reset uat ใหม่ (สำรอง → ล้าง schema → init-db.sh) · `dev.sh`: smoke เลือกห้องที่มีกล้อง (lecturer เห็น 3 ห้องแล้ว) และรายชื่อบัญชีที่พิมพ์ตอนเปิดให้ตรงข้อมูลใหม่

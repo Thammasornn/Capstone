@@ -409,8 +409,8 @@ kubectl run nettest --rm -it --restart=Never --image=busybox:1.36 -- nc -vz -w 5
 kubectl -n uat exec deploy/ai-service -- python -c "import urllib.request as u;print(u.urlopen('http://localhost:8080/cameras/status').read().decode())"
 kubectl -n uat logs deploy/ai-service | grep -E 'camera|gallery'
 ```
-- ลองเช็คชื่อด้วยกล้อง Pi บน uat (ข้อมูล mock ชุดเล็ก: INT201-001 เรียนห้อง 4303): (1) `mediamtx.yml` มี `room-4303` ดึงจาก Pi (2) อาจารย์ / admin เปิดหน้าห้อง 4303 แล้วกด "เริ่มคาบตอนนี้" (หรือ `03_demo_live_session.sql`) (3) ลงทะเบียนใบหน้าจริงด้วย 66130500013 / 36 / 41 (4) ยืนหน้ากล้อง → หน้าห้อง 4303 ขึ้นเช็คชื่อ
-- embedding ใน `02_seed_mock.sql` เป็นไบต์สุ่ม → ถอดไม่ได้ (log WARN) จับคู่ได้เฉพาะคนที่ลงทะเบียนจริง
+- ลองเช็คชื่อด้วยกล้อง Pi บน uat (ข้อมูลเดโม: ห้อง 4303 มี INT203 จันทร์ / INT201 อังคาร / INT202 ศุกร์ · ดู `backend/db/README.md`): (1) `mediamtx.yml` มี `room-4303` ดึงจาก Pi (2) อาจารย์ / admin เปิดหน้าห้อง 4303 แล้วกด "เริ่มคาบตอนนี้" (หรือ `03_demo_live_session.sql`) (3) ลงทะเบียนใบหน้าจริงด้วยบัญชีนักศึกษาที่ลงวิชานั้น เช่น 66130500013 / 36 / 41 (4) ยืนหน้ากล้อง → หน้าห้อง 4303 ขึ้นเช็คชื่อ
+- `02_seed_mock.sql` ไม่มีข้อมูลใบหน้า / consent → กล้องจับคู่ได้เฉพาะคนที่ลงทะเบียนใบหน้าผ่านหน้าเว็บ (reset uat = ต้องลงทะเบียนใหม่)
 
 **ยังไม่ได้ทำ:** ภาพ (UDP 8189) ไปถึงเฉพาะเครื่องในคณะ / VPN (คนนอกคณะต้องใช้ HLS fallback)
 
@@ -450,6 +450,12 @@ kubectl -n uat logs deploy/ai-service | grep -E 'camera|gallery'
 - HTTPS ตรงที่ VM (`https://cp26ms3.sit.kmutt.ac.th/capstone26/cp26ms3/<ns>/` · ใบจาก SITCertAuthCA) เตรียมไว้แล้วแต่ยังไม่เปิด — ขั้นตอนอยู่ในคอมเมนต์ของ `k8s/base/ingress.yaml` · ใช้ได้เฉพาะในคณะ / VPN และเครื่องที่ไม่ได้ติดตั้ง SITCertAuthCA จะขึ้นเตือน
 
 ## บันทึกการทำงาน (Changelog)
+
+### 2026-11-28 — แก้คำอธิบายข้อมูล mock ในหัวข้อกล้อง Pi
+- **ทำอะไร:** หัวข้อทดสอบกล้อง Pi บน uat: เปลี่ยน "ข้อมูล mock ชุดเล็ก: INT201-001" เป็นข้อมูลเดโมปัจจุบัน (ห้อง 4303 มี INT203 จ. / INT201 อ. / INT202 ศ.) และ "embedding ใน `02` เป็นไบต์สุ่ม" เป็น "`02` ไม่มีข้อมูลใบหน้า / consent ต้องลงทะเบียนผ่านหน้าเว็บ"
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** ตรวจบัญชี / ข้อมูลทดสอบเทียบกับ seed (2026-11-28 · งานของ DB ตามที่ผู้ใช้สั่ง) — 2 บรรทัดนี้อ้างข้อมูล mock ชุดเก่า
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** แก้เฉพาะ 2 บรรทัดนี้ ไม่แตะขั้น deploy
 
 ### 2026-11-27 — เอา MiniFASNet (anti-spoofing) ออกจาก deploy
 - **ทำอะไร:** `k8s/base/ai-service.yaml` ลบ env `ANTISPOOF`, `ANTISPOOF_MIN_REAL`, `ANTISPOOF_MODEL_V2`, `ANTISPOOF_MODEL_V1SE` (env อื่น, volume `models` → hostPath `/opt/bangmod/models`, probe, resources คงเดิม) · `models/fetch-models.sh` ไม่ดาวน์โหลด `minifasnet_v2.onnx` / `minifasnet_v1se.onnx` แล้ว (เหลือ YOLO + SFace) · README: ตารางโมเดลเหลือ 2 ไฟล์, ลำดับหลัง push ข้อ b / e ไม่อ้าง MiniFASNet
