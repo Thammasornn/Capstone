@@ -20,8 +20,10 @@ Main Chat (coordinator) จะส่งสรุปมาให้ sub-chat "sum
 
 ## บันทึก
 
-### 2026-11-29 — [สั่งแก้] เช็คชื่อด้วยมือ: ปรับนักศึกษากลับเป็น "ยังไม่เข้า" (BE + FE) (ต่อจาก `ae7657f` · ยังไม่มี commit)
-> คำสั่งแก้ · ผู้ใช้สั่ง coordinator 29 พ.ย. → ส่ง BE + FE · ยังไม่มี commit / push (จะเติม hash ทีหลัง)
+### 2026-11-29 — [สั่งแก้] เช็คชื่อด้วยมือ: ปรับนักศึกษากลับเป็น "ยังไม่เข้า" (BE + FE) (ต่อจาก `ae7657f` · FE `70c929f` · BE ยังทำอยู่)
+> คำสั่งแก้ · ผู้ใช้สั่ง coordinator 29 พ.ย. → ส่ง BE + FE · FE commit แล้ว · BE ยังไม่ commit (มีไฟล์ backend แก้อยู่ใน working tree) · ยังไม่ push
+- **commit แล้ว:**
+  - FE `70c929f`: `ManualAttendanceDialog` ตัวเลือก "ยังไม่เข้า" (prop `allowNotYet` · เฉพาะ Room Live ก่อนปิดเช็คชื่อ และเฉพาะคนที่มีผลอยู่แล้ว) · เรียก `DELETE /api/class-sessions/{sessionId}/attendance/{studentId}` body `{reason}` · 409 แสดงข้อความจาก BE · Vitest 4 ข้อ · `./dev.sh test` ผ่าน
 - **แก้อะไร (ที่สั่ง):**
   - คำขอ: dialog "เช็คชื่อด้วยมือ" ให้ปรับนักศึกษากลับเป็น "ยังไม่เข้า" ได้ (ตอนนี้มีแค่ ตรงเวลา / สาย / ขาด)
   - BE: เพิ่ม `DELETE /api/class-sessions/{sessionId}/attendance/{studentId}` — บังคับใส่เหตุผล · ลบแถวผลเช็คชื่อทุก source · audit `attendance.clear` · SSE `check_in` สถานะ absent / source null · ใช้ได้เฉพาะคาบที่กำลังเรียนและยังไม่ปิดเช็คชื่อ (ไม่งั้น 409)
@@ -29,7 +31,8 @@ Main Chat (coordinator) จะส่งสรุปมาให้ sub-chat "sum
   - ไม่แตะ schema → CD ไม่หยุด
 - **ปัญหา / conflict ที่เจอ:** ไม่มี (ยังไม่เริ่ม)
 - **ยังค้าง / ต้องทำต่อ:**
-  - รอ BE / FE commit และ push → เติมช่วง commit
+  - รอ BE commit (ยังทำอยู่) และ push → เติมช่วง commit
+  - FE ยังไม่ได้ทดสอบกับ BE จริง → ทดสอบรวมหลัง BE commit
   - ผู้ใช้แจ้งว่าจะขึ้น prod หลังงานนี้ → เปิด PR `Dev` → `main` (เมื่อผู้ใช้สั่ง) แล้วผู้ใช้รัน `deploy.sh prod` เอง
 
 ### 2026-11-28 — ขั้นตอนเดโมกันภาพหลอก 5 นาที + ตารางโมเดลตาม `864805d` (`05d14cf..ae7657f`)
