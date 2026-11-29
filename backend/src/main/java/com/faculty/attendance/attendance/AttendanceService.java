@@ -103,6 +103,58 @@ public class AttendanceService {
                 after.reason(), after.recordedBy());
     }
 
+    /**
+     * ปรับกลับเป็น "ยังไม่เข้า" = ลบแถว attendance_records ของคนนี้ในคาบนี้ (ทุก source) ให้กล้องเช็คชื่อได้อีก
+     * ได้เฉพาะคาบที่กำลังเรียนจริงและยังไม่ปิดเช็คชื่อ (หลังปิด job insertSystemAbsents จะใส่ขาดกลับทันที)
+     * ไม่มีแถวอยู่แล้ว = 200 cleared = false (idempotent) · audit attendance.clear + SSE check_in (absent, source null)
+     */
+    public ClearAttendanceResponse clear(UUID sessionId, UUID studentId, String rawReason, String ip) {
+        access.requireSession(sessionId);
+        UUID actorId = access.user().userId();
+        SessionCtx s = repo.findSession(sessionId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "ไม่พบคาบเรียน"));
+        String reason = rawReason == null ? "" : rawReason.trim();
+        if (reason.isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "กรุณาระบุเหตุผลการแก้ไขการเช็คชื่อ");
+        }
+        if (reason.length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "เหตุผลยาวได้ไม่เกิน 500 ตัวอักษร");
+        }
+        var student = repo.enrolledStudent(s.sectionId(), studentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "นักศึกษาไม่ได้อยู่ในกลุ่มเรียนนี้"));
+        LocalDateTime now = Times.now();
+        if ("cancelled".equals(s.sessionStatus())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "คาบนี้ถูกยกเลิกแล้ว");
+        }
+        if (s.at(s.startTime()).isAfter(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "คาบนี้ยังไม่เริ่ม");
+        }
+        boolean running = !"completed".equals(s.sessionStatus()) && s.at(s.endTime()).isAfter(now);
+        if (!running || !s.at(s.checkInCloses()).isAfter(now)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "ปิดเช็คชื่อแล้ว ใช้สถานะ 'ขาด' แทน");
+        }
+
+        RecordRow before = tx.execute(t -> {
+            RecordRow r = repo.findRecordForUpdate(sessionId, studentId).orElse(null);
+            if (r == null) return null;
+            repo.deleteRecord(sessionId, studentId);
+            Map<String, Object> after = new LinkedHashMap<>();
+            after.put("status", null);
+            after.put("reason", reason);
+            audit.log(actorId, "attendance.clear", "attendance_record", r.attendanceId(), toJson(snapshot(r)),
+                    toJson(after), ip);
+            return r;
+        });
+        if (before == null) {
+            return new ClearAttendanceResponse(sessionId, studentId, student.studentCode(), student.studentName(),
+                    false, null);
+        }
+        hub.publish(s.roomId(), "check_in", new CheckInEvent(sessionId, studentId, student.studentCode(), null,
+                "absent", null));
+        return new ClearAttendanceResponse(sessionId, studentId, student.studentCode(), student.studentName(), true,
+                new ClearedRecord(before.status(), before.source(), Times.local(before.checkInTime())));
+    }
+
     // ---------- กล้อง ----------
 
     public SightingResult recordSighting(UUID roomId, Sighting in) {
@@ -130,8 +182,13 @@ public class AttendanceService {
             var existing = repo.findRecordForUpdate(s.sessionId(), in.studentId());
             if (existing.isPresent()) {
                 RecordRow r = existing.get();
-                if (!"camera".equals(r.source())) {
-                    return ignored("manual".equals(r.source()) ? "manual_record" : "check_in_closed", s.sessionId());
+                if (!"camera".equals(r.source())) {     // กล้องไม่ทับแถว manual / import / system
+                    String why = switch (r.source()) {
+                        case "manual" -> "manual_record";
+                        case "import" -> "import_record";
+                        default -> "check_in_closed";
+                    };
+                    return ignored(why, s.sessionId());
                 }
                 repo.touchCameraLastSeen(s.sessionId(), in.studentId(), Times.offset(seenAt));
                 return new SightingResult("seen", null, s.sessionId(), r.status());

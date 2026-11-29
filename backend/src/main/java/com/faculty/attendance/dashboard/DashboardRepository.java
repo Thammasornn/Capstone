@@ -69,12 +69,17 @@ public class DashboardRepository {
     }
 
     public record SessionInfo(UUID id, UUID sectionId, String sectionCode, UUID courseId, LocalDate sessionDate,
-                              LocalTime startTime, LocalTime endTime, String status) {}
+                              LocalTime startTime, LocalTime endTime, String status, String checkInOpens,
+                              String onTimeUntil, String lateUntil, String checkInCloses) {}
 
     public Optional<SessionInfo> findSession(UUID sessionId) {
         return jdbc.query("""
                 SELECT cs.session_id, cs.section_id, sec.section_code, sec.course_id, cs.session_date,
-                       cs.start_time, cs.end_time, cs.session_status
+                       cs.start_time, cs.end_time, cs.session_status,
+                       to_char(cs.check_in_opens, 'HH24:MI') AS check_in_opens,
+                       to_char(cs.on_time_until, 'HH24:MI') AS on_time_until,
+                       to_char(cs.late_until, 'HH24:MI') AS late_until,
+                       to_char(cs.check_in_closes, 'HH24:MI') AS check_in_closes
                 FROM class_sessions cs
                 JOIN sections sec ON sec.section_id = cs.section_id
                 JOIN courses c ON c.course_id = sec.course_id
@@ -84,7 +89,8 @@ public class DashboardRepository {
                         rs.getObject("section_id", UUID.class), rs.getString("section_code"),
                         rs.getObject("course_id", UUID.class), rs.getDate("session_date").toLocalDate(),
                         rs.getTime("start_time").toLocalTime(), rs.getTime("end_time").toLocalTime(),
-                        rs.getString("session_status")),
+                        rs.getString("session_status"), rs.getString("check_in_opens"),
+                        rs.getString("on_time_until"), rs.getString("late_until"), rs.getString("check_in_closes")),
                 sessionId).stream().findFirst();
     }
 
@@ -264,19 +270,21 @@ public class DashboardRepository {
     public List<AttendanceRow> sessionAttendance(UUID sessionId, String status) {
         return jdbc.query("""
                 SELECT sp.student_id, sp.student_code, u.first_name || ' ' || u.last_name AS name,
-                       a.check_in_time, a.last_seen_at, COALESCE(a.status, 'absent') AS status, a.source
+                       a.check_in_time, a.last_seen_at, COALESCE(a.status, 'absent') AS status, a.source,
+                       ai.method AS imported_from
                 FROM class_sessions cs
                 JOIN enrollments e ON e.section_id = cs.section_id AND e.status = 'active'
                 JOIN student_profiles sp ON sp.student_id = e.student_id
                 JOIN users u ON u.user_id = sp.student_id
                 LEFT JOIN attendance_records a ON a.session_id = cs.session_id AND a.student_id = sp.student_id
+                LEFT JOIN attendance_imports ai ON ai.import_id = a.import_id
                 WHERE cs.session_id = ?
                   AND (?::text IS NULL OR COALESCE(a.status, 'absent') = ?::text)
                 ORDER BY sp.student_code
                 """,
                 (rs, i) -> new AttendanceRow(rs.getObject("student_id", UUID.class), rs.getString("student_code"),
                         rs.getString("name"), ts(rs, "check_in_time"), ts(rs, "last_seen_at"),
-                        rs.getString("status"), rs.getString("source")),
+                        rs.getString("status"), rs.getString("source"), rs.getString("imported_from")),
                 sessionId, status, status);
     }
 

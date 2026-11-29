@@ -162,18 +162,29 @@ public class CourseRepository {
      * D2: สร้างคาบใหม่ตามตารางเรียนปัจจุบัน ตั้งแต่ตอนนี้ถึงสิ้นภาค
      *  - ลบคาบที่ยังไม่เริ่ม (scheduled) และยังไม่มีข้อมูลอ้างอิง แล้วสร้างใหม่จากค่าใน sections
      *  - คาบที่เริ่มแล้ว / มีข้อมูลแล้ว ไม่แตะ (ผลเช็คชื่อย้อนหลังไม่เปลี่ยน)
-     *  - เรียง session_no ใหม่ตามวันที่
+     *  - คาบที่แก้รายคาบแล้ว (is_overridden: เลื่อน / ยกเลิก / คาบเพิ่ม) และคาบที่มีคาบชดเชยอ้างถึง ไม่แตะ
+     *  - ไม่สร้างคาบในวันที่มีคาบอยู่แล้ว หรือวันที่คาบเดิมถูกเลื่อนออกไป (original_date)
+     *  - เรียง session_no ใหม่ตามวันที่ (renumberSessions)
      * @return จำนวนคาบที่สร้าง
      */
     public int regenerateSessions(UUID sectionId) {
+        // ลบเฉพาะเมื่อทั้งเวลาเดิมและเวลาใหม่ (sections) ยังอยู่ในอนาคต — ถ้าเวลาใหม่ย้อนไปก่อนตอนนี้
+        // INSERT ด้านล่างจะไม่สร้างคาบวันนั้นคืน คาบวันนี้จึงต้องคงเวลาเดิมไว้แทนการหายไป
         jdbc.update("""
                 DELETE FROM class_sessions cs
-                WHERE cs.section_id = ? AND cs.session_status = 'scheduled'
-                  AND (cs.session_date + cs.start_time) > %s
+                USING sections s
+                WHERE s.section_id = cs.section_id
+                  AND cs.section_id = ? AND cs.session_status = 'scheduled'
+                  AND (cs.session_date + cs.start_time) > %1$s
+                  AND (cs.session_date + s.start_time) > %1$s
                   AND NOT EXISTS (SELECT 1 FROM attendance_records a WHERE a.session_id = cs.session_id)
                   AND NOT EXISTS (SELECT 1 FROM occupancy_snapshots o WHERE o.session_id = cs.session_id)
                   AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.session_id = cs.session_id)
+                  AND NOT cs.is_overridden                     -- แก้รายคาบแล้ว (เลื่อน / ยกเลิก / คาบเพิ่ม) ไม่แตะ
+                  AND NOT EXISTS (SELECT 1 FROM class_sessions m WHERE m.makeup_for_session_id = cs.session_id)
                 """.formatted(NOW_TH), sectionId);
+        // หมายเหตุ: คาบที่ถูกเก็บไว้ (เวลาใหม่ย้อนไปก่อนตอนนี้) อาจเริ่มตามเวลาเดิมทีหลัง — แจ้งผู้ใช้ผ่าน
+        // sessionsNotMatchingSection() → startedSessionsNotChanged
         int created = jdbc.update("""
                 INSERT INTO class_sessions (section_id, session_no, session_date, room_id, start_time, end_time,
                                             check_in_opens, check_in_closes, on_time_until, late_until)
@@ -189,10 +200,20 @@ public class CourseRepository {
                   AND extract(isodow FROM d)::int IN (SELECT day_of_week FROM section_class_days
                                                       WHERE section_id = s.section_id)
                   AND (d::date + s.start_time) > %1$s
+                  -- วันนั้นมีคาบอยู่แล้ว หรือคาบของวันนั้นถูกเลื่อนไปวันอื่น (original_date) → ไม่สร้างซ้ำ
                   AND NOT EXISTS (SELECT 1 FROM class_sessions x
-                                  WHERE x.section_id = s.section_id AND x.session_date = d::date)
+                                  WHERE x.section_id = s.section_id
+                                    AND (x.session_date = d::date OR x.original_date = d::date))
                 """.formatted(NOW_TH), sectionId);
-        // เรียงเลขคาบใหม่ 2 รอบ (ช่วงตัวเลขไม่ทับกัน จึงไม่ชน UNIQUE (section_id, session_no) ระหว่างทาง)
+        renumberSessions(sectionId);
+        return created;
+    }
+
+    /**
+     * เรียง session_no ใหม่ตามวันที่ (รวมคาบเพิ่ม / คาบที่ยกเลิก) · 2 รอบ ช่วงตัวเลขไม่ทับกัน
+     * จึงไม่ชน UNIQUE (section_id, session_no) ระหว่างทาง · ใช้ร่วมกับ ClassSessionRepository.insertExtra
+     */
+    public void renumberSessions(UUID sectionId) {
         jdbc.update("""
                 UPDATE class_sessions cs SET session_no = 10000 + o.rn
                 FROM (SELECT session_id,
@@ -201,7 +222,59 @@ public class CourseRepository {
                 WHERE cs.session_id = o.session_id
                 """, sectionId);
         jdbc.update("UPDATE class_sessions SET session_no = session_no - 10000 WHERE section_id = ?", sectionId);
-        return created;
+    }
+
+    /** ค่าของ section ที่มีผลกับคาบ (ห้อง เวลา ช่วงเช็คชื่อ วันเรียน) ใช้เทียบก่อน / หลังแก้ */
+    public String sectionSignature(UUID sectionId) {
+        return jdbc.queryForList("""
+                SELECT concat_ws('|', s.room_id, s.start_time, s.end_time, s.check_in_opens, s.check_in_closes,
+                                 s.on_time_minutes, s.late_until,
+                                 (SELECT string_agg(day_of_week::text, ',' ORDER BY day_of_week)
+                                  FROM section_class_days d WHERE d.section_id = s.section_id))
+                FROM sections s WHERE s.section_id = ?
+                """, String.class, sectionId).stream().findFirst().orElse("");
+    }
+
+    /**
+     * คาบตั้งแต่วันนี้ที่ไม่ตรงกับตารางเรียนปัจจุบันของ section (ไม่นับ cancelled)
+     * = คาบที่ regenerateSessions ไม่ได้แก้ เพราะเริ่มแล้ว / มีข้อมูลแล้ว / เวลาใหม่ย้อนไปก่อนตอนนี้
+     */
+    public List<CourseDtos.SessionNotChanged> sessionsNotMatchingSection(UUID sectionId) {
+        return jdbc.query("""
+                SELECT cs.session_id, cs.session_date, s.section_code, cs.session_status, cs.start_time, cs.end_time
+                FROM class_sessions cs
+                JOIN sections s ON s.section_id = cs.section_id
+                WHERE cs.section_id = ? AND cs.session_status <> 'cancelled' AND NOT cs.is_overridden
+                  AND cs.session_date >= (%s)::date
+                  AND (cs.room_id <> s.room_id OR cs.start_time <> s.start_time OR cs.end_time <> s.end_time
+                       OR cs.check_in_opens <> s.check_in_opens OR cs.check_in_closes <> s.check_in_closes
+                       OR cs.on_time_until <> s.check_in_opens + make_interval(mins => s.on_time_minutes)
+                       OR cs.late_until <> coalesce(s.late_until, s.check_in_closes)
+                       OR extract(isodow FROM cs.session_date)::int NOT IN
+                          (SELECT day_of_week FROM section_class_days d WHERE d.section_id = s.section_id))
+                ORDER BY cs.session_date, cs.start_time
+                """.formatted(NOW_TH), (rs, i) -> new CourseDtos.SessionNotChanged(
+                        rs.getObject("session_id", UUID.class), rs.getDate("session_date").toLocalDate(),
+                        rs.getString("section_code"), rs.getString("session_status"),
+                        rs.getTime("start_time").toLocalTime(), rs.getTime("end_time").toLocalTime()), sectionId);
+    }
+
+    /**
+     * คาบในอนาคตของ section ที่แก้รายคาบไว้ (is_overridden: เลื่อน / ยกเลิก / คาบเพิ่ม) → ไม่เปลี่ยนตามแม่แบบใหม่
+     * (regenerateSessions ไม่แตะ) · แจ้งผู้ใช้ผ่าน overriddenSessionsKept
+     */
+    public List<CourseDtos.OverriddenSessionKept> overriddenFutureSessions(UUID sectionId) {
+        return jdbc.query("""
+                SELECT cs.session_id, cs.session_date, s.section_code, cs.session_status, cs.is_extra
+                FROM class_sessions cs
+                JOIN sections s ON s.section_id = cs.section_id
+                WHERE cs.section_id = ? AND cs.is_overridden
+                  AND (cs.session_date + cs.start_time) > %s
+                ORDER BY cs.session_date, cs.start_time
+                """.formatted(NOW_TH), (rs, i) -> new CourseDtos.OverriddenSessionKept(
+                        rs.getObject("session_id", UUID.class), rs.getDate("session_date").toLocalDate(),
+                        rs.getString("section_code"), rs.getString("session_status"), rs.getBoolean("is_extra")),
+                sectionId);
     }
 
     /** Q5 soft delete + ยกเลิกคาบที่ยังไม่เริ่ม · คืน deleted_at */

@@ -6,10 +6,10 @@
 
 | โฟลเดอร์ | เนื้อหา | สถานะ |
 |---|---|---|
-| [`frontend/`](frontend/) | Vue 3 + Vite (JavaScript) · Tailwind v4 · Pinia · MSW | Release 1 scaffold |
-| [`backend/`](backend/) | Spring Boot REST + SSE · PostgreSQL — [`backend/db/`](backend/db/) schema + mock data R1 พร้อมใช้ | API R1 (5.1–5.11, B1–B8) |
-| [`ai-service/`](ai-service/) | Python · OpenCV → YOLOv8 → OpenCV SFace | รอย้ายโค้ดเข้ามา |
-| [`devops/`](devops/) | K3s manifests (namespace `prod` / `uat`), Ingress, MediaMTX | manifests prod / uat (ยังไม่มี MediaMTX) |
+| [`frontend/`](frontend/) | Vue 3 + Vite (JavaScript) · Tailwind v4 · Pinia · MSW | R1 ทุกหน้าเรียก API จริง (รวมเริ่ม / จบคาบจากหน้าห้อง) · กติกาเวลาสายสำเร็จรูป 10 / 15 / 30 นาที ในฟอร์มรายวิชา / คาบ (F1) · หน้าจอนักศึกษาในกลุ่มเรียน (E2) กำลังทำ |
+| [`backend/`](backend/) | Spring Boot REST + SSE · PostgreSQL — [`backend/db/`](backend/db/) schema + mock data R1 พร้อมใช้ | API R1 (5.1–5.11, B1–B8) · เพิ่ม / ถอน / นำเข้านักศึกษาในกลุ่มเรียน `/sections/{id}/enrollments` (E2) |
+| [`ai-service/`](ai-service/) | Python (FastAPI) · YOLOv8 face-pose → OpenCV SFace | ลงทะเบียนใบหน้า (กันรูปถ่าย / ภาพจากหน้าจอ + ทุกรูปต้องเป็นคนเดียวกัน) + ตัวอ่านกล้อง realtime (MediaMTX → จับคู่ → เช็คชื่อ) · `GET /metrics` เวลาแต่ละขั้น · `tools/eval_recognition.py` วัดความแม่นยำ |
+| [`devops/`](devops/) | K3s manifests (namespace `prod` / `uat`), Ingress, MediaMTX | manifests prod / uat · MediaMTX (namespace `media`) · CD: push `Dev` → uat |
 | [`docs/`](docs/) | เอกสารประกอบ — [`docs/database/`](docs/database/) แบบฐานข้อมูล + ER Diagram | — |
 
 ```
@@ -33,10 +33,10 @@ Deploy บน Faculty VM ด้วย K3s: `/prod/` และ `/uat/` แยก 
 
 หน้า Login แสดงบัญชี**ทั้งหมดที่มีใน DB** ให้กดเลือกได้ จัดกลุ่มตามสถานะใบหน้า / ความยินยอม (frontend `VITE_SHOW_TEST_ACCOUNTS=true` + backend `TEST_ACCOUNTS_ENABLED=true` · local และ uat เท่านั้น)
 
-- เจ้าหน้าที่: `admin@sit.kmutt.ac.th` (admin) · `supawadee.c@sit.kmutt.ac.th` (อ.ดร.สุภาวดี · สอน INT201-001)
-- นักศึกษา: สมาชิกทีม `66130500013`, `66130500036`, `66130500041` (`@st.sit.kmutt.ac.th`) · ลงทะเบียน INT201-001 · **ยังไม่ยินยอม / ไม่มีใบหน้า** → ลงทะเบียนใบหน้าด้วยหน้าตัวเองก่อนทดสอบกล้อง
-- INT201-001 เรียน**ห้อง 4303 (ห้องที่มีกล้อง)** ทุกวันอังคาร 13:00–16:00 · 4 คาบที่ผ่านมามีผลเช็คชื่อให้ dashboard · อยากได้คาบ "ตอนนี้" ไว้ทดสอบกล้อง: รัน `backend/db/03_demo_live_session.sql` (`./dev.sh db` รันให้แล้ว)
-- รายละเอียดข้อมูล: `backend/db/README.md`
+- เจ้าหน้าที่: `admin@sit.kmutt.ac.th` (admin) · `supawadee.c@sit.kmutt.ac.th` (อ.ดร.สุภาวดี · สอนทั้ง 5 วิชา INT201–INT205 กลุ่ม 001)
+- นักศึกษา 17 คน (`@st.sit.kmutt.ac.th`): สมาชิกทีม `66130500013`, `66130500036`, `66130500041` · `66130500288`, `66130500099` (ชื่อ placeholder รอยืนยัน) · dummy `66139900001`–`66139900012` (ชื่อสมมติ) · ทุกคน**ยังไม่ยินยอม / ไม่มีใบหน้า** → ลงทะเบียนใบหน้าด้วยหน้าตัวเองก่อนทดสอบกล้อง
+- **ห้อง 4303 (ห้องที่มีกล้อง)** มี 3 วิชาที่กติกาสายต่างกัน: จันทร์ INT203 (ตรงเวลา 30 นาที) · อังคาร INT201 (15 นาที) · ศุกร์ INT202 (10 นาที) · INT204 ห้อง 4301 · INT205 ห้อง 4302 · 4 คาบล่าสุดของทุกวิชามีผลเช็คชื่อให้ dashboard · อยากได้คาบ "ตอนนี้" ไว้ทดสอบกล้อง: login อาจารย์ / admin → หน้าห้อง 4303 → ปุ่ม **"เริ่มคาบตอนนี้"** (จบด้วยปุ่ม "จบคาบ") · หรือรัน `backend/db/03_demo_live_session.sql` (`./dev.sh db` รันให้แล้ว)
+- รายละเอียดข้อมูล (นักศึกษาแต่ละคนอยู่วิชาไหน, คนที่ตั้งให้เสี่ยง / สาย): `backend/db/README.md`
 
 
 | คำสั่ง | ทำอะไร |
@@ -56,11 +56,12 @@ Deploy บน Faculty VM ด้วย K3s: `/prod/` และ `/uat/` แยก 
 | 2 | `./dev.sh db` | schema + ข้อมูล mock ถูกต้อง (`backend/db/test/assertions.sql`) — **ล้างข้อมูลกลับเป็นชุดเดิม** | PostgreSQL |
 | 3 | `./dev.sh` (terminal 1) แล้ว `./dev.sh smoke` (terminal 2) | ยิง API จริง 15 ข้อ: login, สิทธิ์ (401 / 403), Dashboard, Room (B1–B4) รวม SSE, `/api/internal` · อ่านอย่างเดียว ไม่แก้ข้อมูล | PostgreSQL + backend |
 | 4 | เปิด `http://localhost:5173` | ลองใช้ผ่านหน้าเว็บด้วยบัญชีทดสอบด้านบน | PostgreSQL + backend + frontend |
+| 5 | `cd ai-service && .venv/bin/python -m pytest tests` (ติดตั้งครั้งแรกดู `ai-service/README.md`) | ai-service: ถอดรหัส embedding, จับคู่, ตัวอ่านกล้อง (ใช้โมเดลปลอม) | Python 3.12 · ไม่ต้องมีโมเดล |
 
-- ทุกข้อจบด้วย `✓ ผ่านทั้งหมด` ถ้าไม่ผ่านจะแสดงรายละเอียดและ exit code ≠ 0 (ใช้ใน script / CI ได้)
+- ข้อ 1–3 จบด้วย `✓ ผ่านทั้งหมด` ถ้าไม่ผ่านจะแสดงรายละเอียดและ exit code ≠ 0 (ใช้ใน script / CI ได้)
 - backend ยังไม่มี unit test ของตัวเอง — ข้อ 1 ตรวจแค่ว่า compile ได้ ข้อ 3 ตรวจการทำงานจริง
 - ทดสอบที่แก้ข้อมูล (B5 สร้าง/แก้/ลบรายวิชา, B6 สวิตช์กล้อง, B7 ถอนความยินยอม, B8 เช็คชื่อด้วยมือ, กล้องส่งผลเข้า `/api/internal/rooms/{roomId}/sightings`) ทำด้วยมือตามตัวอย่าง request ใน `backend/README.md` แล้ว `./dev.sh db` เพื่อล้างกลับ
-- บน GitHub: workflow `database` (เมื่อแก้ `backend/db/**`) และ `frontend` (เมื่อแก้ `frontend/**`) รันให้อัตโนมัติทุก PR
+- บน GitHub: workflow `database` (เมื่อแก้ `backend/db/**`) และ `frontend` (เมื่อแก้ `frontend/**`) รันให้อัตโนมัติทุก PR · ai-service ยังไม่มี workflow และ `./dev.sh test` ยังไม่รัน pytest (ต้องรันข้อ 5 เอง)
 
 ### สร้างฐานข้อมูลด้วย DBeaver แทน `./dev.sh db`
 
@@ -84,7 +85,79 @@ Deploy บน Faculty VM ด้วย K3s: `/prod/` และ `/uat/` แยก 
 
 ## บันทึกการทำงาน (Changelog)
 
-### 2026-11-25 — เริ่ม / จบคาบจากหน้าห้อง + แก้กล้องไม่เห็นใบหน้าที่ลงทะเบียน
+### 2026-11-26 — root README ตาม seed ชุดเดโม + ฟีเจอร์ใหม่ (E2, F1, ai-service metrics)
+- **ทำอะไร:** หัวข้อ "บัญชีทดสอบ" เปลี่ยนเป็น seed ชุดใหม่ (`2eef1ff`): อาจารย์สอน INT201–INT205 · นักศึกษา 17 คน · ห้องกล้อง 4303 มี INT203 จ. / INT201 อ. / INT202 ศ. (ตรงเวลา 30 / 15 / 10 นาที) · ตารางโครงสร้าง repo เพิ่ม E2 นักศึกษาในกลุ่มเรียน (backend `7239079` · หน้าจอ FE กำลังทำ), F1 กติกาเวลาสายสำเร็จรูป (`dc727ec`), ai-service `/metrics` + `tools/eval_recognition.py` + กันภาพหลอกตอนลงทะเบียน (`e16d4d0`)
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** commit บน `Dev` (`e7db958..2eef1ff`) เปลี่ยนข้อมูล mock และเพิ่มฟีเจอร์ แต่ root README ยังเป็นชุดเก่า
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ยืนยันจาก `backend/db/README.md`, `backend/README.md`, `frontend/README.md`, `ai-service/README.md` แล้ว · บรรทัด "Deploy บน Faculty VM" ยังไม่ได้พูดถึง prod ผ่าน bscit (`e153f32` / `4f0c21e` เตรียมไว้) — แก้เมื่อ prod เปิดใช้จริง
+
+### 2026-11-26 — ข้อมูลเดโม 5 วิชา (DB)
+- **ทำอะไร:** `backend/db/02_seed_mock.sql` มี 5 วิชา (INT201–INT205) 9–13 คนต่อวิชา · นักศึกษา 17 คน (ทีม 3 + `66130500288` / `66130500099` ชื่อ placeholder + dummy 12 คน `661399000xx`) · ห้องกล้อง 4303 มี INT201 อังคาร / INT202 ศุกร์ (ตรงเวลา 10 นาที) / INT203 จันทร์ (ตรงเวลา 30 นาที) ไม่ชนกัน · `03` ไม่สร้างคาบเดโมถ้าห้อง 4303 มีคาบวิชาอื่นอยู่ · `dev.sh`: smoke เลือกห้องที่มีกล้อง และรายชื่อบัญชีตอนเปิดตรงข้อมูลใหม่
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/db/02_seed_mock.sql`, `backend/db/03_demo_live_session.sql`, `backend/db/test/assertions.sql`, `backend/db/README.md`, `dev.sh`, `README.md`
+- **เหตุผล:** เตรียมเดโมส่งโครงงาน — แต่ละวิชามีรายชื่อนักศึกษา และสาธิตกติกาสายที่ต่างกันตามวิชาได้
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** หัวข้อ "บัญชีทดสอบ" ด้านบน (ทีม / INT201-001) ยังเป็นข้อมูลชุดเก่า — ส่งข้อความที่เสนอให้ docs ผ่าน coordinator แล้ว · รายละเอียดอยู่ใน `backend/db/README.md` · commit แก้ `backend/db/` → CD uat หยุดจนกว่าจะ reset uat แล้ว `ALLOW_DB_CHANGE=1`
+
+### 2026-11-26 — backend: เพิ่ม / ถอนนักศึกษาในกลุ่มเรียน (E2)
+- **ทำอะไร:** API รายชื่อนักศึกษาในกลุ่ม, เพิ่มเอง (รหัส / email · สร้างบัญชีให้ได้ใน local / uat), ถอน (soft), นำเข้าไฟล์ CSV / TXT / XLSX พร้อม template และ dryRun
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/src/main/java/com/faculty/attendance/enrollment/*`, `backend/src/main/resources/application*.yml`, `backend/README.md`
+- **เหตุผล:** ป้อนข้อมูลได้ 2 วิธี (ป้อนเอง + นำเข้าไฟล์) ตามที่อาจารย์ที่ปรึกษาขอ
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ไม่แก้ DB · uat ต้องตั้ง env `NEW_STUDENT_PASSWORD` ถึงจะสร้างบัญชีใหม่ได้ (ห้ามตั้งใน prod) · FE ยังไม่ได้ทำหน้าจอ
+
+### 2026-11-25 — frontend: หน้า "คาบเรียน" (D3)
+- **ทำอะไร:** หน้าใหม่ "คาบเรียน" ต่อกลุ่มเรียน (`/courses/:courseId/sections/:sectionId/sessions`) — รายการคาบจริง + ตัวกรอง + ป้าย (เลื่อนจาก / ชดเชยคาบ / คาบพิเศษ / ยกเลิก) + ปุ่มตาม `allowedActions`: แก้ / เลื่อน, ยกเลิก (+ สร้างคาบชดเชยใน dialog เดียว), คืนคาบ, เพิ่มคาบชดเชย / คาบพิเศษ, ลิงก์ไปปรับเวลาที่หน้าห้อง / รายงานคาบ · หน้าแก้ไขรายวิชาบอกขอบเขตของการแก้ตาราง + แสดง `overriddenSessionsKept` · หน้าห้องแสดง "คาบนี้ถูกยกเลิก" เมื่อคาบถูกยกเลิกระหว่างเรียน (SSE) · เมนูจัดการคาบไม่ล้นจอ
+- **ไฟล์ที่เกี่ยวข้อง:** `frontend/src/features/course-management/**`, `frontend/src/features/room-monitor/pages/RoomLivePage.vue`, `frontend/src/entities/attendance/components/SessionAdjustMenu.vue`, `frontend/src/app/router/routes.js`, `frontend/README.md`
+- **เหตุผล:** ส่วน FE ของฟีเจอร์ "คาบเรียน" (ต่อจาก D1 DB / D2 BE)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** push พร้อม D1 / D2 · ต้องรัน `06_class_session_management.sql` บน uat ก่อน (ดูรายการ D1)
+
+### 2026-11-25 — backend: API คาบเรียน (D2)
+- **ทำอะไร:** รายการคาบของกลุ่มเรียน + ปุ่มที่ทำได้ (`allowedActions`), เลื่อน / แก้คาบที่ยังไม่เริ่ม, ยกเลิก (+ ชดเชย), เพิ่มคาบชดเชย / คาบพิเศษ, คืนคาบที่ยกเลิก · แก้ตารางรายวิชาแล้วคาบที่แก้รายคาบไม่หาย / ไม่ซ้ำ (`overriddenSessionsKept`)
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/src/main/java/com/faculty/attendance/attendance/ClassSession*.java`, `backend/src/main/java/com/faculty/attendance/attendance/SessionControl*.java`, `backend/src/main/java/com/faculty/attendance/course/*`, `backend/README.md`
+- **เหตุผล:** แยกคาบจริงรายวันออกจากแม่แบบตารางเรียน (ต่อจาก D1)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** push พร้อม D1 / D3 · CD บน uat จะหยุด (D1 แก้ `backend/db/`) → รัน SQL บน uat ตาม `backend/db/README.md` แล้ว `ALLOW_DB_CHANGE=1 ~/bangmod-cd/bin/deploy.sh uat`
+
+### 2026-11-25 — คาบเรียน (จัดการรายคาบ): DB + data layer (D1)
+- **ทำอะไร:** `class_sessions` มีคอลัมน์สำหรับแก้รายคาบ (`is_overridden`, `original_date`, `makeup_for_session_id`, `is_extra`, `cancel_reason`) · สคริปต์อัปเดต DB เดิม `backend/db/06_class_session_management.sql` · `regenerateSessions` ไม่ลบ / สร้างซ้ำคาบที่แก้รายคาบแล้ว · `ClassSessionRepository` ใหม่สำหรับ D2 · เอกสาร DB อัปเดตแล้ว
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/db/`, `backend/src/main/java/.../course/CourseRepository.java`, `backend/src/main/java/.../attendance/ClassSessionRepository.java`, `docs/database/database-design.md`
+- **เหตุผล:** ส่วนแรก (D1) ของฟีเจอร์ "คาบเรียน" (เลื่อน / ยกเลิก / คาบชดเชย) — ต่อด้วย D2 (BE) และ D3 (FE)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ⚠️ **commit นี้แก้ `backend/db/` → CD บน uat จะหยุด** จนกว่าจะรัน `05` (ถ้ายังไม่ได้รัน) และ `06` บน uat แล้ว `ALLOW_DB_CHANGE=1 ~/bangmod-cd/bin/deploy.sh uat` (คำสั่งใน `backend/db/README.md`) · prod: รัน `05` + `06` ก่อน deploy prod ครั้งถัดไป · ยังไม่ push (รอ push พร้อม D2)
+
+### 2026-11-25 — frontend: นำเข้าผลเช็คชื่อจากไฟล์ (C3)
+- **ทำอะไร:** ปุ่ม "นำเข้าผลเช็คชื่อ" ในหน้าห้องและรายงานคาบ → wizard 4 ขั้น (เลือกแบบ template / ไฟล์อื่น → เลือกคอลัมน์เอง ไม่เดาให้ → ดูผลก่อน `dryRun` พร้อมตาราง error รายแถว / ขัดแย้ง / จับคู่ไม่ได้ → ยืนยัน) · ประวัติการนำเข้า + รายละเอียดรายแถวในรายงานคาบ · ที่มา "นำเข้า (Teams)" ฯลฯ ในรายชื่อ
+- **ไฟล์ที่เกี่ยวข้อง:** `frontend/src/entities/attendance/**`, `frontend/src/features/session-report/**`, `frontend/src/features/room-monitor/**`, `frontend/src/shared/api/*`, `frontend/src/shared/components/{BaseDialog,BaseSelect}.vue`, `frontend/README.md`
+- **เหตุผล:** ใช้ API นำเข้าผลเช็คชื่อของ backend (C2)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** รายละเอียดและผลทดสอบใน `frontend/README.md`
+
+### 2026-11-25 — backend: API นำเข้าผลเช็คชื่อจากไฟล์ (C2)
+- **ทำอะไร:** ดาวน์โหลด template, ตรวจหัวตาราง (`inspect`), นำเข้าแบบ `template` / `mapped` (Teams / Zoom / Google Form / ใบเซ็นชื่อ) พร้อมดูผลก่อนบันทึก (`dryRun`) และ conflict กับผลของกล้อง / อาจารย์ · ประวัติการนำเข้า + รายละเอียดรายแถว
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/pom.xml`, `backend/src/main/java/com/faculty/attendance/attendance/*Import*`, `backend/src/main/java/com/faculty/attendance/common/*`, `backend/README.md`
+- **เหตุผล:** ให้นำผลเช็คชื่อจากแหล่งอื่นเข้าระบบได้โดยตรวจได้ย้อนหลัง (ต่อจาก C1 ที่เพิ่มตาราง)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** push พร้อม C1 แล้ว CD บน uat จะหยุด (C1 แก้ `backend/db/`) — รัน `05_attendance_import.sql` บน uat ตาม `backend/db/README.md` แล้ว `ALLOW_DB_CHANGE=1 ~/bangmod-cd/bin/deploy.sh uat` · FE (C3) ยังไม่ได้ทำ
+
+### 2026-11-25 — นำเข้าผลเช็คชื่อจากไฟล์: DB + data layer (C1)
+- **ทำอะไร:** ตารางใหม่ `attendance_imports` / `attendance_import_rows` + `attendance_records.source = import` / `import_id` · สคริปต์อัปเดต DB เดิม `backend/db/05_attendance_import.sql` (รันซ้ำได้ ไม่ลบข้อมูล) · backend: `AttendanceImportRepository` + แถว import ไม่ถูกกล้องทับ / อาจารย์แก้ทับได้ · session attendance คืน `importedFrom` · เอกสาร DB อัปเดตแล้ว
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/db/`, `backend/src/main/java/.../attendance/`, `backend/src/main/java/.../dashboard/`, `docs/database/database-design.md`
+- **เหตุผล:** ส่วนแรก (C1) ของฟีเจอร์นำเข้าผลเช็คชื่อ — ต่อด้วย C2 (BE) และ C3 (FE)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ⚠️ **commit นี้แก้ `backend/db/` → CD บน uat จะหยุด** จนกว่าจะรัน `05_attendance_import.sql` บน uat แล้วสั่ง `ALLOW_DB_CHANGE=1 ~/bangmod-cd/bin/deploy.sh uat` (คำสั่งใน `backend/db/README.md`) · prod: รัน `05` ก่อน deploy prod ครั้งถัดไป · ยังไม่ push (รอ push พร้อม C2)
+
+### 2026-11-25 — frontend: เมนู "จัดการคาบ" + Preview & Confirm
+- **ทำอะไร:** หน้าห้องมีเมนู "จัดการคาบ" (เริ่มนับเวลาใหม่ / ยืดเวลาจบ / ปรับช่วงเช็คชื่อ) · รายงานคาบที่จบไม่เกิน 7 วันมีปุ่ม "แก้เวลาคาบ" · ดูผลกระทบก่อนยืนยัน (`dryRun`) แยกผลดีขึ้น / แย่ลง (เลือกได้) / เปิดให้เช็คชื่อใหม่ · ฟอร์มรายวิชาส่ง `lateUntil` เดิมกลับไป (เดิมถูกล้างเป็น NULL ทุกครั้งที่แก้) และแจ้งคาบที่ไม่ถูกแก้ตามตารางใหม่ (`startedSessionsNotChanged`)
+- **ไฟล์ที่เกี่ยวข้อง:** `frontend/src/entities/attendance/**`, `frontend/src/features/room-monitor/pages/RoomLivePage.vue`, `frontend/src/features/session-report/pages/SessionReportPage.vue`, `frontend/src/features/course-management/**`, `frontend/README.md`
+- **เหตุผล:** ใช้เส้นปรับเวลาคาบที่ backend เพิ่ม (อาจารย์เข้าสาย เลิกช้า ฝนตก)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** รายละเอียดและผลทดสอบใน `frontend/README.md`
+
+### 2026-11-25 — backend: ปรับเวลาคาบที่เริ่มแล้ว
+- **ทำอะไร:** เพิ่ม `POST /api/class-sessions/{id}/reanchor` · `/extend` · `/check-in-window` (บังคับเหตุผล, `dryRun` ดูผลก่อน, คิดผลเช็คชื่อใหม่แบบไม่ลงโทษย้อนหลัง) · แก้บั๊กแก้รายวิชาแล้วคาบวันนี้หายเงียบ · `PUT /api/courses/{id}` บอกคาบที่ไม่ได้เปลี่ยนตาม (`startedSessionsNotChanged`)
+- **ไฟล์ที่เกี่ยวข้อง:** `backend/src/main/java/com/faculty/attendance/attendance/SessionAdjust*.java`, `backend/src/main/java/com/faculty/attendance/course/*`, `backend/README.md`
+- **เหตุผล:** admin / อาจารย์แก้เวลาคาบที่เริ่มไปแล้วไม่ได้ (อาจารย์เข้าสาย เลิกช้า ฝนตก)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ไม่แก้ DB (CD deploy uat ได้ปกติ) · FE ยังต้องทำหน้าจอเรียกเส้นเหล่านี้ · รายละเอียดใน `backend/README.md`
+
+### 2026-11-25 — ปรับ README ทุกส่วนให้ตรงกับโค้ดปัจจุบัน
+- **ทำอะไร:** ตารางโครงสร้าง repo อัปเดตสถานะ frontend / ai-service / devops · บัญชีทดสอบบอกวิธีเริ่มคาบจากหน้าห้อง · วิธีรัน test เพิ่ม pytest ของ ai-service (ข้อ 5) · รวมหัวข้อ changelog 2026-11-25 ที่ซ้ำกัน · backend ย้ายเส้นเริ่ม / จบคาบไปตาราง API หลัก (ใช้ JWT ไม่ใช่ `X-Internal-Key`) · frontend / database-design เพิ่มเส้นเริ่ม / จบคาบในตารางหน้าจอ · devops แก้ `MEDIA_BASE_URL`, แผนภาพ, ข้อความที่บอกว่ายังไม่มีตัวจับคู่ realtime / กล้องใช้ไม่ได้บน HTTP
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`, `backend/README.md`, `frontend/README.md`, `frontend/tests/e2e/README.md`, `devops/README.md`, `docs/README.md`, `docs/database/database-design.md`
+- **เหตุผล:** README หลายส่วนล้าสมัยหรือขัดกันเอง (เช่น ai-service "รอย้ายโค้ดเข้ามา" ทั้งที่มีโค้ดแล้ว)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** devops / frontend แก้ "ไม่ต้องตั้ง CORS" เป็นคำอธิบาย `CORS_ORIGINS` (ไม่มี preflight แต่ backend ตรวจ `Origin` → เปิดผ่าน bscit ต้องใส่โดเมน bscit · prod ยังไม่ได้ตั้ง) · แก้เฉพาะเอกสาร ไม่แตะโค้ด
+
+### 2026-11-25 — เริ่ม / จบคาบจากหน้าห้อง
 - **ทำอะไร:** หน้าห้องมีปุ่ม "เริ่มคาบตอนนี้" (เลือกกลุ่มเรียน) และ "จบคาบ" · backend เพิ่ม `POST /api/rooms/{roomId}/sessions` และ `POST /api/class-sessions/{id}/end` · ไม่ต้องรัน `03_demo_live_session.sql` เองแล้ว
 - **ไฟล์ที่เกี่ยวข้อง:** `backend/src/main/java/com/faculty/attendance/attendance/SessionControl*.java`, `backend/.../room/RoomRepository.java`, `backend/.../attendance/AttendanceRepository.java`, `frontend/src/features/room-monitor/**`
 - **เหตุผล:** ผู้ใช้ต้องการเริ่มคาบจากหน้าเว็บ

@@ -22,4 +22,14 @@ public class AttendanceController {
                                               HttpServletRequest request) {
         return service.setManual(sessionId, studentId, body, request.getRemoteAddr());
     }
+
+    /** ปรับกลับเป็น "ยังไม่เข้า" (ลบผลเช็คชื่อ) · reason ใน body หรือ query ?reason= · คาบกำลังเรียน + ยังไม่ปิดเช็คชื่อ */
+    @DeleteMapping("/{studentId}")
+    public ClearAttendanceResponse clear(@PathVariable UUID sessionId, @PathVariable UUID studentId,
+                                         @RequestBody(required = false) ClearAttendanceRequest body,
+                                         @RequestParam(value = "reason", required = false) String reasonParam,
+                                         HttpServletRequest request) {
+        String reason = body != null && body.reason() != null ? body.reason() : reasonParam;
+        return service.clear(sessionId, studentId, reason, request.getRemoteAddr());
+    }
 }

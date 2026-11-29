@@ -54,14 +54,18 @@ public final class DashboardDtos {
     // ---- GET /class-sessions/{sessionId}/attendance/summary ----
     public record SessionSummaryResponse(UUID sessionId, UUID sectionId, String sectionCode, UUID courseId,
                                          LocalDate sessionDate, LocalTime startTime, LocalTime endTime,
-                                         String sessionStatus, int totalStudents,
+                                         String sessionStatus, String checkInOpens, String onTimeUntil,
+                                         String lateUntil, String checkInCloses, int totalStudents,
                                          int onTime, int late, int absent, double attendanceRate) {}
 
     // ---- GET /class-sessions/{sessionId}/attendance[?status=] ----
-    /** source = camera | manual | system | null (null = ยังไม่มีแถว ถือว่า absent) · ขอเพิ่มใน B8 */
+    /**
+     * source = camera | manual | system | import | null (null = ยังไม่มีแถว ถือว่า absent) · ขอเพิ่มใน B8
+     * importedFrom = method ของการนำเข้า (template | teams | zoom | google_form | paper | other) เมื่อ source = import · อื่น ๆ null
+     */
     public record AttendanceRow(UUID studentId, String studentCode, String studentName,
                                 LocalDateTime checkInTime, LocalDateTime checkOutTime, String status,
-                                String source) {}
+                                String source, String importedFrom) {}
 
     public record SessionAttendanceResponse(UUID sessionId, LocalDate sessionDate, List<AttendanceRow> items) {}
 

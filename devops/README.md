@@ -7,13 +7,23 @@ Deploy บน Faculty VM ด้วย **K3s** · 2 namespace: `prod` → `http:/
 ```
 Browser ──▶ Traefik (Ingress K3s) ──/prod/*──▶ frontend (NGINX)
                                                  ├─ /prod/api/*  ──▶ backend:8081 /api/*  ──▶ postgres:5432
+                                                 ├─ /prod/media/* ──▶ MediaMTX (WHEP ภาพสด)
                                                  └─ อื่น ๆ        ──▶ ไฟล์ Vue
+Pi Camera ──RTSPS (Tailscale)──▶ MediaMTX (namespace media) ──RTSP──▶ ai-service (ตัวอ่านกล้อง)
 AI Service ──/api/internal/** (X-Internal-Key)──▶ backend   (ภายใน cluster เท่านั้น)
 backend ──DELETE /students/{id}/embeddings──▶ ai-service:8080
 ```
 
-FE เรียก API แบบ relative (`/prod/api`) แล้ว NGINX ใน pod frontend ส่งต่อไป backend จึงไม่ต้องตั้ง CORS
-และเครื่อง local ใช้แบบเดียวกันผ่าน Vite proxy (ดู `frontend/README.md`)
+FE เรียก API แบบ relative (`/prod/api`) แล้ว NGINX ใน pod frontend ส่งต่อไป backend จึงไม่ต้องใช้ CORS preflight (เครื่อง local ใช้แบบเดียวกันผ่าน Vite proxy · ดู `frontend/README.md`)
+แต่ backend ยังตรวจ header `Origin` — ถ้าเบราว์เซอร์เปิดจากโดเมนอื่นที่ไม่ใช่ host ที่ backend เห็น (เช่น bscit) ต้องใส่โดเมนนั้นใน `CORS_ORIGINS` ของ overlay ไม่งั้น login / POST ได้ 403 "Invalid CORS request"
+
+| เปิดจาก | `CORS_ORIGINS` |
+|---|---|
+| `http://cp26ms3.sit.kmutt.ac.th/<ns>/` ตรงที่ VM · `curl` ที่ไม่ส่ง `Origin` | ไม่ต้องตั้ง |
+| bscit (`https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/<ns>/`) | `https://bscit.sit.kmutt.ac.th` · uat ตั้งแล้ว · **prod ยังเป็น `http://localhost:5173` ต้องเพิ่มเมื่อเปิด prod ผ่าน bscit** |
+| HTTPS ตรงที่ VM (ถ้าเปิดใช้) | เพิ่ม `https://cp26ms3.sit.kmutt.ac.th` |
+
+ตรวจ: `curl -H 'Origin: https://bscit.sit.kmutt.ac.th' http://cp26ms3.sit.kmutt.ac.th/uat/api/me` ต้องได้ 401 (ได้ 403 = `CORS_ORIGINS` ยังไม่ถูก)
 
 ## ไฟล์
 
@@ -27,8 +37,12 @@ FE เรียก API แบบ relative (`/prod/api`) แล้ว NGINX ใ�
 | `k8s/mediamtx/` | MediaMTX (namespace `media`, ใช้ร่วม uat + prod) ดึงภาพกล้องผ่าน RTSPS ทาง Tailscale · apply เอง ไม่อยู่ใน CD · `mediamtx.yml.example` → `mediamtx.yml` (อยู่ใน `.gitignore`) |
 | `k8s/sql/uat-reset-passwords.sql` | uat: ตั้งรหัสผ่านทุกบัญชีเป็น `Password@123` (ค่าที่หน้า Login ของ uat กรอกให้) · ไม่มีข้อมูล mock = หยุด |
 | `k8s/sql/prod-first-admin.sql` | prod: สร้าง admin คนแรก รหัสผ่านพิมพ์ตอนรัน (ไม่อยู่ใน git / history) · คำสั่งอยู่หัวไฟล์ |
+| `k8s/sql/prod-first-setup.sql` | prod: ภาคเรียน + ข้อความยินยอม (hash จาก `consent-text.js` ของ `origin/main`) + ห้องเรียน + กล้อง 4303 (ไม่บังคับ) · ไม่มีบัญชี / mock · รันซ้ำได้ · ใช้เปลี่ยน consent เป็น v2 ได้ · คำสั่งอยู่หัวไฟล์ |
+| `k8s/sql/prod-add-lecturer.sql` | prod: เพิ่มอาจารย์ 1 คน รหัสผ่านพิมพ์ตอนรัน (stdin) · มีอยู่แล้ว = ไม่แก้ · คำสั่งอยู่หัวไฟล์ |
+| `k8s/sql/prod-add-students.sql` | prod: สร้างบัญชีนักศึกษาจาก CSV (หัวเดียวกับ template E2) รหัสผ่านชั่วคราวชุดเดียวพิมพ์ตอนรัน · `DRY=true` ลองก่อน · แถวผิด = ไม่บันทึก · มีอยู่แล้ว = ข้าม · ไม่ลงกลุ่มเรียน · คำสั่งอยู่หัวไฟล์ |
 | `cd/deploy.sh` | **CD**: build → push เข้า registry ในเครื่อง → apply → ตรวจผล → rollback ถ้าพัง |
 | `cd/setup.sh` | ติดตั้ง CD บน VM ครั้งแรก (registry, clone แยก, cron) |
+| `pi/mediamtx.service` | systemd unit ของ MediaMTX บน Raspberry Pi (เปิดเองตอนบูต) · ติดตั้งตามหัวข้อ "MediaMTX บน Pi เป็น systemd" |
 | `cd/registries.yaml` | ให้ K3s ดึง image จาก `localhost:5000` (copy ไป `/etc/rancher/k3s/` ด้วย sudo) |
 
 ## CD: deploy อัตโนมัติ
@@ -84,7 +98,7 @@ cd ~/Capstone && git pull && ./devops/cd/setup.sh       # ไม่ต้อง 
 | K3s | v1.37.2+k3s1 · node `cp26ms3` · Traefik รับ port 80 |
 | user ที่ deploy | `adminstudent` · repo ที่ `~/Capstone` |
 | uat | https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/uat/ (browser) · http://cp26ms3.sit.kmutt.ac.th/uat/api/... (เรียก API ตรง) |
-| prod | http://cp26ms3.sit.kmutt.ac.th/prod/ (ยังไม่ deploy) |
+| prod | https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/prod/ (browser · ยังไม่ deploy) · http://cp26ms3.sit.kmutt.ac.th/prod/api/... (เรียก API ตรง) |
 
 ## forward จาก bscit (HTTPS ของคณะ)
 
@@ -93,11 +107,11 @@ NGINX ของคณะที่ `bscit.sit.kmutt.ac.th` (เราแก้เ
 | | เบราว์เซอร์ | มาถึง VM |
 |---|---|---|
 | uat | `https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/uat/` | `/uat/` |
-| prod (ยังไม่ deploy) | `https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/prod/` | `/prod/` |
+| prod (ยังไม่ deploy) | `https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/prod/` | `/prod/` (bscit ส่งต่อแล้ว — ตรวจ 2026-11-26: ได้ 503 `no available server` จาก Traefik ของ VM ไม่ใช่ 404 ของ bscit) |
 
 - `frontend/.env.<mode>`: `VITE_BASE` = path ที่เบราว์เซอร์เห็น, `APP_PATH` = path ที่มาถึง VM (ไม่ใส่ = เท่ากับ `VITE_BASE`) · `APP_PATH` ต้องตรงกับ path ของ Ingress ใน `k8s/overlays/<env>` (`deploy.sh` หยุดก่อน apply ถ้าไม่ตรง)
 - เปิด `http://cp26ms3.sit.kmutt.ac.th/uat/` ตรง ๆ ใน browser หน้าจะขาว (assets อ้าง `/capstone26/cp26ms3/uat/...`) — API ยังเรียกตรงได้ (`/uat/api/...`) และ CD ใช้ตรวจผล
-- prod: ตอน deploy ครั้งแรก ตั้ง `VITE_BASE=/capstone26/cp26ms3/prod/`, `VITE_API_BASE_URL=/capstone26/cp26ms3/prod/api`, `APP_PATH=/prod/` ใน `.env.production`
+- prod: overlay ตั้ง `CORS_ORIGINS` / `MEDIA_BASE_URL` ของ bscit แล้ว (2026-11-26) · `frontend/.env.production` ยังต้องตั้ง `VITE_BASE=/capstone26/cp26ms3/prod/`, `VITE_API_BASE_URL=/capstone26/cp26ms3/prod/api`, `APP_PATH=/prod/` (งานของ frontend) ก่อน `deploy.sh prod`
 - ภาพสด: `MEDIA_BASE_URL` = `<VITE_BASE>media` (ไม่ใส่โดเมน) → WHEP วิ่งผ่าน bscit → NGINX ของ frontend → MediaMTX จึงไม่โดนบล็อกเป็น mixed content · ตัวภาพ (UDP 8189) ยังวิ่งตรงไป IP ของ VM = ดูได้เฉพาะในคณะ / VPN
 - `CORS_ORIGINS` ของ overlay ต้องมี `https://bscit.sit.kmutt.ac.th` ไม่งั้น login / POST ทุกตัวผ่าน bscit ไม่ได้ (ดูตาราง "ปัญหาที่เจอตอน deploy")
 - อัปโหลดรูปใบหน้า (สูงสุด 25MB) และ SSE ผ่าน NGINX ของคณะ — ถ้าได้ 413 / SSE ขาด ต้องขอคณะปรับ `client_max_body_size` / `proxy_buffering off`
@@ -137,7 +151,7 @@ sudo mkdir -p /opt/bangmod/models && sudo chown $USER /opt/bangmod/models && ./d
 
 # 2) ความลับ (แยกค่าระหว่าง prod กับ uat)
 cp devops/k8s/overlays/uat/secret.env.example devops/k8s/overlays/uat/secret.env
-#    แก้ค่าใน secret.env (MEDIA_BASE_URL ตั้งเป็น http://cp26ms3.sit.kmutt.ac.th:8889 ใน overlays แล้ว ไม่ต้องแก้)
+#    แก้ค่าใน secret.env (MEDIA_BASE_URL ตั้งเป็น <VITE_BASE>media ใน overlays แล้ว เช่น /capstone26/cp26ms3/uat/media — ไม่ต้องแก้)
 
 # 3) apply + ใส่ schema
 kubectl apply -k devops/k8s/overlays/uat
@@ -151,6 +165,117 @@ curl http://cp26ms3.sit.kmutt.ac.th/uat/api/auth/login -H 'Content-Type: applica
 
 อัปเดตเวอร์ชัน: ใช้ CD (หัวข้อ "CD: deploy อัตโนมัติ") · ถ้ายังไม่ได้ติดตั้ง CD: `./devops/k8s/build-images.sh` แล้ว `kubectl -n <ns> rollout restart deployment/backend deployment/frontend`
 
+## ลำดับหลัง push ชุด E2 + anti-spoofing + seed เดโม ขึ้น `Dev` (uat · ผู้ใช้รันเองบน VM ทีละขั้น · ไม่ต้อง sudo)
+
+ชุดนี้: `7239079` (BE E2 `NEW_STUDENT_PASSWORD`), `e16d4d0` (AI anti-spoofing + โมเดลใหม่), `2eef1ff` (seed เดโม 5 วิชา — แก้ `backend/db/` → **CD หยุด (blocked)** จนกว่าจะทำข้อ d) · ทำตามลำดับ ข้อไหนไม่ผ่านให้หยุดแล้วส่ง output มา
+
+**a) `NEW_STUDENT_PASSWORD` ลง `secrets/uat.env`** — คำสั่งในหัวข้อ "ข้อควรรู้" (ไม่แสดงค่า · ไม่เขียนทับ) · หยุดก่อนบรรทัด `deploy.sh uat` (ทำในข้อ d ทีเดียว)
+
+**b) ดาวน์โหลด / ตรวจโมเดล** (`fetch-models.sh` ของ `origin/Dev` · ไฟล์ที่ hash ตรงจะข้าม)
+```bash
+git -C ~/bangmod-cd/repo fetch -q origin && git -C ~/bangmod-cd/repo log --oneline -1 origin/Dev   # ต้องเป็น commit ล่าสุดที่ push
+rm -rf /tmp/models-up && mkdir -p /tmp/models-up \
+  && git -C ~/bangmod-cd/repo archive origin/Dev devops/models/fetch-models.sh | tar -x -C /tmp/models-up \
+  && bash /tmp/models-up/devops/models/fetch-models.sh
+ls -l /opt/bangmod/models          # yolov8n-face-pose.pt, face_recognition_sface_2021dec.onnx, 2.7_80x80_MiniFASNetV2.onnx
+```
+
+**c) reset DB uat เป็น seed เดโมชุดใหม่** — ทำตาม `backend/db/README.md` หัวข้อ "reset uat ให้เป็นข้อมูลชุดนี้" (สำรอง `pg_dump` → ล้าง schema → `init-db.sh uat --seed`) · ⚠️ ลบข้อมูล uat ทั้งหมด **รวมใบหน้าที่ลงทะเบียนไว้** · เก็บชื่อไฟล์สำรอง (`$F`) ไว้ · ข้ามบรรทัด `rollout restart` / `deploy.sh` ในหัวข้อนั้นได้ (ทำในข้อ d)
+
+**d) deploy** (backend + ai-service รุ่นใหม่ · ใช้ secret ข้อ a · ai-service โหลดโมเดลข้อ b)
+```bash
+ALLOW_DB_CHANGE=1 ~/bangmod-cd/bin/deploy.sh uat
+~/bangmod-cd/bin/deploy.sh status          # ok ที่ commit ล่าสุดของ Dev
+```
+
+**e) ตรวจผล**
+```bash
+kubectl -n uat get pods                                                                  # ทุกตัว Running
+kubectl -n uat logs deploy/backend --tail=300 | grep -E 'ERROR|โปรไฟล์ local|Started'    # Started · ไม่มี ERROR / "โปรไฟล์ local"
+kubectl -n uat exec deploy/backend -- sh -c 'test -n "$NEW_STUDENT_PASSWORD" && echo set || echo missing'   # set
+kubectl -n uat logs deploy/ai-service | grep -E 'Uvicorn|ERROR'                        # Uvicorn running · ไม่มี ERROR
+kubectl -n uat exec deploy/ai-service -- python -c "import urllib.request as u;print(u.urlopen('http://localhost:8080/cameras/status').read().decode())"   # room-4303 live เมื่อ Pi ต่ออยู่
+O='Origin: https://bscit.sit.kmutt.ac.th'; B=https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/uat
+curl -s -o /dev/null -w 'web %{http_code}\n' $B/                              # 200
+curl -s -o /dev/null -w 'me %{http_code}\n' -H "$O" $B/api/me                  # 401
+curl -s -o /dev/null -w 'internal %{http_code}\n' -X POST $B/api/internal/x    # 404
+curl -s -H "$O" $B/api/test-accounts | grep -o '"email"' | wc -l               # จำนวนบัญชีตาม seed ใหม่ (backend/db/README.md)
+```
+แล้วใน browser (`https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/uat/`): login admin / อาจารย์ / ทีม → **ลงทะเบียนใบหน้าทีมใหม่** (ข้อ c ลบของเดิม) → หน้าห้อง 4303 เห็นภาพ → เริ่มคาบ → ยืนหน้ากล้องแล้วขึ้นเช็คชื่อ
+- ย้อน DB: `pg_restore` จากไฟล์ข้อ c ตาม `backend/db/README.md`
+
+## Deploy prod ครั้งแรก (ผ่าน CD · ผู้ใช้รันเองทุกขั้น)
+
+ทำ **หลัง uat เดโมเสถียรและผู้ใช้ยืนยันแล้วเท่านั้น** (CLAUDE.md ข้อ 4–5) · ทุกคำสั่งรันบน VM เป็น `adminstudent` · ไม่มีขั้นไหนใช้ sudo
+
+**0. ก่อนเริ่ม (ใน repo หลัก ไม่ใช่บน VM)**
+- `deploy.sh prod` ใช้ **`origin/main`** → ต้อง merge PR `Dev` → `main` ก่อน (ผู้ใช้สั่งเปิด PR เอง) และใน `main` ต้องมี
+  - overlay prod ที่ตั้ง `CORS_ORIGINS=https://bscit.sit.kmutt.ac.th` + `MEDIA_BASE_URL=/capstone26/cp26ms3/prod/media`
+  - `frontend/.env.production`: `VITE_BASE=/capstone26/cp26ms3/prod/`, `APP_PATH=/prod/`, `VITE_API_BASE_URL=/capstone26/cp26ms3/prod/api` (ไม่มี `APP_PATH` = `deploy.sh` หยุดเพราะ path ไม่ตรง Ingress `/prod`)
+- SQL ข้อมูลเริ่มต้นของ prod (`semesters`, `consent_versions` ที่ `is_current = true`) จาก DB — ผู้ใช้ตรวจก่อน
+
+**1. ตรวจเครื่อง (ส่งผลให้ Claude สรุป)**
+```bash
+kubectl get nodes -o wide
+docker info --format '{{.ServerVersion}}' && kubectl -n kube-system get pods | grep traefik
+df -h / ~ && du -sh ~/bangmod-cd/registry
+ls -l /opt/bangmod/models
+~/bangmod-cd/bin/deploy.sh status
+kubectl get ns && kubectl -n prod get all,ingress,pvc,secret 2>&1 | head -40   # bscit /prod/ ได้ 503 = อาจมี Ingress prod ค้างอยู่ → ดูก่อน ห้ามลบเอง
+```
+
+**2. ความลับของ prod (สร้างใหม่ ไม่ซ้ำ uat · ไม่แสดงค่า · ไม่เขียนทับไฟล์ที่มีอยู่)**
+```bash
+f=~/bangmod-cd/secrets/prod.env
+if [ -e "$f" ]; then echo "มี $f อยู่แล้ว — ไม่เขียนทับ"; else
+  ( umask 077; printf 'DB_PASSWORD=%s\nJWT_SECRET=%s\nFACE_EMBEDDING_KEY=%s\nINTERNAL_API_KEY=%s\n' \
+      "$(openssl rand -hex 24)" "$(openssl rand -base64 48 | tr -d '\n')" "$(openssl rand -base64 32)" "$(openssl rand -hex 32)" > "$f" )
+fi
+chmod 600 "$f" && ls -l "$f" && cut -d= -f1 "$f"                 # แสดงแค่ชื่อ key
+for k in DB_PASSWORD JWT_SECRET FACE_EMBEDDING_KEY INTERNAL_API_KEY; do   # ต้องไม่มีบรรทัด "ซ้ำ"
+  [ "$(grep "^$k=" "$f")" = "$(grep "^$k=" ~/bangmod-cd/secrets/uat.env)" ] && echo "$k ซ้ำกับ uat!"; done
+```
+⚠️ **สำรอง `prod.env` ไว้นอก VM ทันที** (password manager ของทีม) — `FACE_EMBEDDING_KEY` หายหรือเปลี่ยนหลังมีใบหน้า = ถอดรหัส embedding เดิมไม่ได้ · `DB_PASSWORD` ถูกใช้ตอนสร้าง DB ครั้งแรก เปลี่ยนทีหลังต้องเปลี่ยนใน PostgreSQL ด้วย
+
+**3. namespace + deploy (พิมพ์ `prod` ยืนยัน)**
+```bash
+kubectl apply -f ~/bangmod-cd/repo/devops/k8s/overlays/prod/namespace.yaml   # deploy.sh ต้องมี namespace ก่อน · สร้างแค่ namespace ไม่ใช่ apply -k
+~/bangmod-cd/bin/deploy.sh prod                                              # build จาก origin/main → apply → ตรวจ (ครั้งแรกไม่ rollback)
+```
+
+**4. schema (ไม่มี `--seed` · ห้าม 02 / 03 / 04 กับ prod)** — `01_schema.sql` ชุดปัจจุบันมีของ 05 / 06 อยู่แล้ว
+```bash
+R=~/bangmod-cd/repo; W=~/bangmod-cd/work/prod-init               # worktree ชั่วคราวของ main (ไม่แตะ ~/Capstone และ clone ของ CD)
+git -C $R fetch -q origin && git -C $R worktree add --detach $W origin/main \
+  && $W/devops/k8s/init-db.sh prod; git -C $R worktree remove --force $W
+```
+
+**5. ข้อมูลเริ่มต้น:** (ก) admin คนแรกตามหัวไฟล์ `k8s/sql/prod-first-admin.sql` (ผู้ใช้ตั้งรหัสเอง ≥ 12 ตัว) · (ข) ภาคเรียน / ข้อความยินยอม / ห้อง ด้วย `k8s/sql/prod-first-setup.sql` — ค่าเริ่มต้น 2569/1 2026-08-03 → 2026-12-18 (ตรวจกับปฏิทิน มจธ.) · เปลี่ยนโดยเพิ่ม `\\set sem_start '…'\n` ใน printf · จะเดโมกล้องบน prod เพิ่ม `\\set with_camera true\n` (เพิ่มกล้อง `CAM-4303-A` → `room-4303` · MediaMTX ใช้ร่วมกัน · ai-service ของ uat และ prod อ่านกล้องเดียวกันได้ แต่ใช้ CPU 2 เท่า)
+```bash
+R=~/bangmod-cd/repo; git -C $R fetch -q origin; C=frontend/src/features/face-registration
+SHA=$(git -C $R show origin/main:$C/consent-text.js | sha256sum | cut -c1-64)
+VER=$(git -C $R show origin/main:$C/constants.js | sed -n "s/.*CONSENT_VERSION = '\(v[0-9]*\)'.*/\1/p"); echo "consent $VER $SHA"
+{ printf "\\set consent_version '%s'\n\\set consent_sha '%s'\n" "$VER" "$SHA"; git -C $R show origin/main:devops/k8s/sql/prod-first-setup.sql; } \
+  | kubectl -n prod exec -i statefulset/postgres -- psql -U postgres -d bangmod_attendance -v ON_ERROR_STOP=1
+```
+⚠️ ข้อความ consent v1 ยังเป็นร่าง (มีช่อง `[ ... ]` · ยังไม่ผ่าน DPO) ใช้กับเดโมเท่านั้น · ข้อความจริงมา: แก้ `consent-text.js` + `CONSENT_VERSION = 'v2'` → merge main → deploy prod → รันขั้น (ข) ซ้ำ (v2 เป็นฉบับปัจจุบัน · v1 ไม่ถูกลบ · คนที่ยินยอม v1 ถูกขอยินยอมใหม่)
+(ค) อาจารย์: คำสั่งหัวไฟล์ `k8s/sql/prod-add-lecturer.sql` (ทีละคน · รหัสผ่าน ≥ 12 ตัว พิมพ์ตอนรัน) — ต้องมีก่อน admin สร้างรายวิชา (B5 บังคับเลือกอาจารย์)
+(ง) นักศึกษา: เตรียม CSV `student_code,title,first_name,last_name,email` (template ของหน้า "รายชื่อนักศึกษาในกลุ่มเรียน" ใช้ได้เลย) บน VM แล้วรันคำสั่งหัวไฟล์ `k8s/sql/prod-add-students.sql` ด้วย `DRY=true` ก่อน → ถูกแล้วรันซ้ำด้วย `DRY=false` · รหัสผ่านชั่วคราวชุดเดียว แจกเอง (ยังไม่มีหน้าเปลี่ยนรหัสผ่าน / flag บังคับเปลี่ยน)
+(จ) ลงกลุ่มเรียน: admin สร้างรายวิชาในหน้าเว็บ → อาจารย์ / admin เพิ่มนักศึกษาเข้ากลุ่มที่หน้า "รายชื่อนักศึกษาในกลุ่มเรียน" (เพิ่มเอง หรือนำเข้า CSV เดียวกัน)
+⚠️ ข้อมูลบน prod ของโครงงานนี้ = dummy เท่านั้น (PDPA ตามอาจารย์ที่ปรึกษา) ทั้งอาจารย์และนักศึกษา
+
+**6. ตรวจผล (ข้อ 13–16)**
+```bash
+kubectl -n prod get pods
+kubectl -n prod logs deploy/backend --tail=300 | grep -E 'ERROR|โปรไฟล์ local|Started'   # ต้องมี Started · ไม่มี ERROR / "โปรไฟล์ local"
+O='Origin: https://bscit.sit.kmutt.ac.th'; B=https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/prod
+curl -s -o /dev/null -w 'web %{http_code}\n' $B/                                 # 200
+curl -s -o /dev/null -w 'me %{http_code}\n' -H "$O" $B/api/me                     # 401 (403 = CORS ผิด)
+curl -s -o /dev/null -w 'internal %{http_code}\n' -X POST $B/api/internal/x       # 404
+curl -s -o /dev/null -w 'test-accounts %{http_code}\n' $B/api/test-accounts       # ต้องไม่ใช่ 200 (prod ไม่เปิดบัญชีทดสอบ)
+```
+login admin ใน browser ที่ `https://bscit.sit.kmutt.ac.th/capstone26/cp26ms3/prod/` · ผ่านแล้วเตรียมแถว "ประวัติการ deploy" (ห้ามมีความลับ)
+
 ## ติดตั้งโมเดล AI (ครั้งเดียว · ใช้ร่วมกันทั้ง uat และ prod)
 
 โมเดลไม่อยู่ใน git · pod `ai-service` อ่านจาก `/opt/bangmod/models` บน VM (hostPath) · ไม่มีโมเดล = ai-service ไม่ขึ้น และลงทะเบียนใบหน้าได้ 502 (ส่วนอื่นใช้ได้)
@@ -159,6 +284,10 @@ curl http://cp26ms3.sit.kmutt.ac.th/uat/api/auth/login -H 'Content-Type: applica
 |---|---|---|---|
 | `yolov8n-face-pose.pt` (6.1 MB) | YOLOv8n **PoseModel** 1 class (ใบหน้า) + **5 จุด** (ตา 2, จมูก, มุมปาก 2) · เทรนด้วย ultralytics 8.0.66 บน WIDER FACE | [derronqi/yolov8-face](https://github.com/derronqi/yolov8-face) (ไฟล์ yolov8n ใน Google Drive) · **GPL-3.0** | `d545bf1a…e626ca` |
 | `face_recognition_sface_2021dec.onnx` (36.9 MB) | SFace → embedding 128 มิติ | [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/main/models/face_recognition_sface) · Apache-2.0 | `0ba9fbfa…c34e79` |
+
+| `2.7_80x80_MiniFASNetV2.onnx` (1.7 MB) | MiniFASNetV2 · anti-spoofing (ลงทะเบียน + กล้องห้อง) | Silent-Face-Anti-Spoofing (minivision-ai) แปลง ONNX โดย uniface · [yakhyo/uniface-weights](https://huggingface.co/yakhyo/uniface-weights) (pin `cbe2dcc`) · Apache-2.0 | `b32929ad…463907` |
+
+anti-spoofing (env ใน `k8s/base/ai-service.yaml`, ตั้งแต่ `864805d`): `ANTISPOOF` = `log` (ค่าเริ่มต้น · คิดคะแนน + บันทึก ไม่ปฏิเสธ) / `on` (ปฏิเสธเมื่อคะแนน < `ANTISPOOF_MIN_REAL` 0.7 · โหลดโมเดลไม่ได้ = ปฏิเสธทุกภาพ) / `off` · ไฟล์ `minifasnet_v1se.onnx` เลิกใช้ · `minifasnet_v2.onnx` เดิม = ไฟล์เดียวกับ `2.7_80x80_MiniFASNetV2.onnx` (hash ตรง)
 
 hash เต็มอยู่ใน `models/fetch-models.sh` · ตรวจแล้วว่าเป็น PoseModel ที่ `kpt_shape` = 5 จุด (อ่านจาก metadata ในไฟล์)
 **ใช้ YOLO face แบบ detection อย่างเดียวไม่ได้** (เช่น `lindevs/yolov8-face` เป็น `DetectionModel` ไม่มีจุดบนหน้า) — `ai-service` จะ error "YOLO model ไม่มี keypoints" เพราะ SFace ต้องใช้ 5 จุดจัดหน้า (alignCrop)
@@ -180,11 +309,11 @@ kubectl -n uat port-forward deployment/ai-service 18080:8080 &  # แล้ว:
 curl -s localhost:18080/health && kill %1                       # {"status":"ok"}
 ```
 
-ทดสอบจากหน้าเว็บ: login `69130500011@st.sit.kmutt.ac.th` (ยังไม่เคยลงทะเบียน) → ลงทะเบียนใบหน้า → **"เลือกรูปจากเครื่อง"** 3 รูป (ปุ่มเปิดกล้องใช้ไม่ได้บน HTTP) → ต้องได้ "ลงทะเบียนใบหน้าสำเร็จ" · รูปไม่ผ่าน (เบลอ / ใบหน้าเล็ก / หลายคน) จะได้ข้อความบอกเหตุผล
+ทดสอบจากหน้าเว็บ: เปิด uat ผ่าน bscit (HTTPS) → login สมาชิกทีม เช่น `66130500013@st.sit.kmutt.ac.th` (ยังไม่เคยลงทะเบียน) → ลงทะเบียนใบหน้า → **"เปิดกล้อง"** หรือ "เลือกรูปจากเครื่อง" 3 รูป (ปุ่มเปิดกล้องใช้ได้เฉพาะ HTTPS / localhost — เปิดตรงที่ VM แบบ HTTP ต้องเลือกรูปจากเครื่อง) → ต้องได้ "ลงทะเบียนใบหน้าสำเร็จ" · รูปไม่ผ่าน (เบลอ / ใบหน้าเล็ก / หลายคน) จะได้ข้อความบอกเหตุผล
 
 **ถ้าดาวน์โหลดจาก Google Drive ไม่ได้** (โควตาเต็ม / ถูกบล็อก): เปิดลิงก์ yolov8n ใน [README ของ derronqi](https://github.com/derronqi/yolov8-face) ด้วย browser → ดาวน์โหลด → `scp` ไฟล์ขึ้น VM เป็น `/opt/bangmod/models/yolov8n-face-pose.pt` → ตรวจ `sha256sum /opt/bangmod/models/yolov8n-face-pose.pt` ให้ตรงกับใน `models/fetch-models.sh` แล้วทำข้อ 3
 
-> โมเดลชุดนี้ใช้กับ **การลงทะเบียนใบหน้า** (`POST /embedding`) · ตัวจับคู่ใบหน้าจากกล้องแบบ realtime (อ่าน RTSP → จับคู่ → ส่ง `/api/internal/.../sightings`) และ MediaMTX ยังไม่ได้ทำ
+> โมเดลชุดเดียวกันใช้ทั้ง **การลงทะเบียนใบหน้า** (`POST /embedding`) และ **ตัวอ่านกล้อง realtime** (`CAMERA_WORKER=true`: อ่าน RTSP จาก MediaMTX → จับคู่ → ส่ง `/api/internal/rooms/{roomId}/sightings`) · รายละเอียดใน `ai-service/README.md` หัวข้อ "ตัวอ่านกล้อง"
 
 ## MediaMTX + RTSPS ผ่าน Tailscale (กล้องอยู่คนละ network)
 
@@ -236,13 +365,95 @@ kubectl -n media logs deploy/mediamtx | grep -iE 'room-|error'   # ต้อง�
 - VM `mediamtx.yml`: `room-4303: source: "rtsps://vm:<รหัส>@<IP Tailscale ของ Pi>:8322/cam"` + `sourceFingerprint` = fingerprint ของ `server.crt` บน Pi
 - รหัสใน `authInternalUsers` ใช้ได้แค่ตัวอักษร / ตัวเลข / สัญลักษณ์บางตัว (`openssl rand -hex` ปลอดภัย) · ไฟล์สำรอง `mediamtx.yml.*` มีรหัส — อยู่ใน `.gitignore` แต่ควรลบหลังใช้
 
+**MediaMTX บน Pi เป็น systemd (เปิดเองตอนบูต · ใช้ sudo — ผู้ใช้รันเองบน Pi)** — ไฟล์ `pi/mediamtx.service` · binary + `mediamtx.yml` อยู่ที่ `~/mediamtx/`
+```bash
+scp devops/pi/mediamtx.service <user>@<IP ของ Pi>:/tmp/          # จากเครื่องที่มี repo
+# บน Pi: หยุดตัวที่รันด้วยมือก่อน (Ctrl+C ใน terminal นั้น หรือ pkill -x mediamtx)
+sed "s/__USER__/$USER/g" /tmp/mediamtx.service | sudo tee /etc/systemd/system/mediamtx.service >/dev/null
+sudo systemctl daemon-reload && sudo systemctl enable --now mediamtx && sudo systemctl enable tailscaled
+systemctl status mediamtx --no-pager && journalctl -u mediamtx -n 30 --no-pager   # ต้องเห็น "[RTSP] listener opened on :8322"
+sudo reboot   # แล้วตรวจ: systemctl is-active mediamtx tailscaled → active active
+```
+
+**เช็คลิสต์ก่อนเดโมกล้อง (ทาง Tailscale — ทางที่ใช้ได้แล้ว)** · ทำวันก่อนเดโมที่ห้องจริง และอีกครั้ง 30 นาทีก่อนเดโม
+1. Tailscale admin console → Machines → Pi และ VM → **Disable key expiry** (key หมดอายุ = หลุดวันเดโม)
+2. Pi เสียบไฟ + สายกล้อง → ต่อเน็ต (Wi-Fi ห้อง หรือ hotspot มือถือ) → `ping -c3 1.1.1.1`
+3. Pi: `tailscale status` เห็น VM `cp26ms3` · `tailscale ip -4` = IP ใน `source` ของ `room-4303` ใน `mediamtx.yml` บน VM
+4. Pi: `systemctl is-active mediamtx` = active · `ss -lntp | grep 8322` มี listener
+5. VM: `tailscale ping <IP 100.x ของ Pi>` ได้ pong · `nc -vz -w5 <IP 100.x ของ Pi> 8322` succeeded
+6. VM: `kubectl -n media logs deploy/mediamtx --since=10m | grep room-4303` เห็น `[RTSP source] ready` (ยังไม่ขึ้น: MediaMTX ลองต่อใหม่เอง · รอ 30 วินาที หรือ `kubectl -n media rollout restart deploy/mediamtx`)
+7. VM: `kubectl -n uat exec deploy/ai-service -- python -c "import urllib.request as u;print(u.urlopen('http://localhost:8080/cameras/status').read().decode())"` → `room-4303` เป็น live (ไม่ใช่ `no_signal`)
+8. เครื่องที่ใช้เปิดหน้าเว็บ **ต้องอยู่ในเครือข่ายคณะ / VPN** (ภาพ UDP 8189 ไปตรง `10.4.56.69`) → หน้าห้อง 4303 เห็นภาพ · ได้ WHEP แต่จอดำ = เครือข่ายของเครื่องที่ดูบล็อก UDP 8189 → เปลี่ยนเครือข่ายของเครื่องที่ดู (ไม่ใช่ของ Pi)
+9. กด "เริ่มคาบตอนนี้" → ยืนหน้ากล้อง → ขึ้นเช็คชื่อ
+
+ทางสำรอง: Wi-Fi ห้องใช้ไม่ได้ / บล็อก Tailscale → ให้ Pi ต่อ **hotspot มือถือ** (Tailscale ผ่าน NAT ได้เอง · IP 100.x ไม่เปลี่ยน ไม่ต้องแก้ `mediamtx.yml`) · 720p 15 fps ใช้เน็ตราว 2–3 Mbps · ตั้งชื่อ / รหัส hotspot ไว้ใน Pi ล่วงหน้า (`sudo nmcli dev wifi connect <SSID> password <รหัส>` ทำครั้งเดียว ครั้งต่อไปต่อเอง)
+
+**ต่อแบบ "วงเดียวกัน" (ไม่ผ่าน Tailscale) ไม่ติด — สาเหตุที่น่าจะเป็น**
+- VM อยู่ในวง server ของคณะ (`10.4.56.x`) แต่ Pi ต่อ Wi-Fi ของมหาลัย ซึ่งมักเป็นคนละ VLAN และมี client isolation / firewall กันการต่อ**เข้า**เครื่อง Wi-Fi → VM (MediaMTX เป็นฝั่ง**ดึง**) ต่อ `<IP Wi-Fi ของ Pi>:8322` ไม่ถึง · แก้เองไม่ได้ ต้องขอฝ่าย IT
+- Wi-Fi มหาลัยมักต้อง login (captive portal / WPA2-Enterprise) → Pi ไม่มีจอ login ไม่ได้ = ไม่มีเน็ตเลย
+- IP Wi-Fi ของ Pi ได้จาก DHCP เปลี่ยนทุกครั้ง → `source` ใน `mediamtx.yml` เก่า · และถ้า IP อยู่ใน `10.42.x.x` / `10.43.x.x` จะชนกับ pod / service ของ K3s
+- ใช้ชื่อ (`raspberrypi.local`) ใน `source` → pod resolve mDNS ไม่ได้ ต้องใช้ IP
+- ถ้าที่ไม่ติดคือ "เบราว์เซอร์ดูภาพ" ไม่ใช่ Pi → UDP 8189 จาก Wi-Fi ไป VM ถูกบล็อก (WHEP 201 แต่จอดำ)
+
+คำสั่งหาว่าติดที่ไหน:
+```bash
+# Pi
+hostname -I; ip route; tailscale status; ss -lntup | grep -E '8322|8554|8889'; systemctl status mediamtx --no-pager
+# VM (แทน <PI_LAN> ด้วย IP Wi-Fi ของ Pi)
+ip route get <PI_LAN>                         # ต้องออก eth / ens ของ VM ไม่ใช่ cni0 / flannel (ชน K3s)
+ping -c3 <PI_LAN>; nc -vz -w5 <PI_LAN> 8322   # timeout = เครือข่ายกั้น (VLAN / isolation) · refused = ถึง Pi แต่ MediaMTX ไม่ฟัง
+kubectl run nettest --rm -it --restart=Never --image=busybox:1.36 -- nc -vz -w 5 <PI_LAN> 8322   # จาก pod (host ผ่านแต่ pod ไม่ผ่าน = ชน subnet K3s)
+```
+สรุป: วันเดโม **ใช้ Tailscale** (ทำงานแล้ว ไม่ขึ้นกับว่าอยู่วงไหน) · วงเดียวกันเป็นงานหลังเดโม
+
+**เดโมกันภาพหลอก ให้กรรมการดู (~5 นาที · ห้อง 4303 · uat)** — image เดียว สลับโหมดด้วย env `ANTISPOOF` (ไม่ต้องมี 2 version / 2 image · โมเดล 1.7 MB ไม่กินดิสก์เพิ่ม)
+
+| เวลา | ทำอะไร |
+|---|---|
+| 0:00–0:30 | อธิบายลำดับ: กล้อง → YOLO หาใบหน้า → ตรวจคุณภาพ → **anti-spoofing (MiniFASNetV2)** → SFace จับคู่ → เช็คชื่อ |
+| 0:30–1:45 | **รอบ A — ไม่ปฏิเสธภาพหลอก** (`ANTISPOOF=log` = ค่าปกติ): ถือรูปนักศึกษา **X** บนมือถือหน้ากล้อง → X ถูกเช็คชื่อ (ระบบโดนหลอก) · จอข้าง ๆ เปิด log ให้เห็นคะแนน liveness ต่ำ |
+| 1:45 | คนที่ VM สลับเป็น `on` (คำสั่งด้านล่าง) |
+| 1:45–2:45 | ระหว่างรอ pod ใหม่: เปิดตารางผลวัดที่เตรียมไว้ (BPCER / APCER ต่อเกณฑ์ 0.5–0.9 จาก `tools/eval_recognition.py`) |
+| 2:45–4:15 | **รอบ B — ปฏิเสธภาพหลอก** (`on`): รูปนักศึกษา **Y** (ไม่ใช่ X — X เช็คชื่อไปแล้ว) → ไม่ถูกเช็คชื่อ · log ขึ้น `ไม่ส่ง (ภาพหลอก…)` · คนจริงยืนหน้ากล้อง → เช็คชื่อได้ |
+| 4:15–5:00 | ปัญหาที่ยังต้องหาคำตอบ (รายการด้านล่าง) |
+
+```bash
+# จอข้าง ๆ (รอบ A และ B): ผลจับคู่ + คะแนน liveness ของแต่ละคน
+kubectl -n uat logs -f deploy/ai-service | grep --line-buffered -E 'student|ภาพหลอก|liveness'
+# สลับเป็น on (ไม่ต้อง sudo) · จับเวลาตอนซ้อม
+kubectl -n uat set env deploy/ai-service ANTISPOOF=on && kubectl -n uat rollout status deploy/ai-service --timeout=120s
+kubectl -n uat logs deploy/ai-service | grep 'anti-spoofing'      # ต้องเห็น "โหมด on"
+# หลังเดโม: กลับเป็นค่าปกติ
+kubectl -n uat set env deploy/ai-service ANTISPOOF=log && kubectl -n uat rollout status deploy/ai-service --timeout=120s
+```
+
+เตรียมก่อนวันเดโม:
+- ซ้อมสลับโหมด 1 รอบ แล้วจับเวลาที่ ai-service ขึ้นใหม่ · นานเกิน ~1 นาที = ใช้ทางสำรองข้อ 2 ด้านล่าง
+- ลงทะเบียนใบหน้า X และ Y ไว้ก่อน (คนละคน · ยังไม่เช็คชื่อในคาบที่จะเดโม) · เริ่มคาบห้อง 4303 ก่อนเข้าห้องเดโม
+- วัดผลด้วยภาพจริงจากกล้องห้อง 4303 (`tools/eval_recognition.py --spoof …` · วิธีใน `ai-service/README.md`) → ได้ตาราง BPCER / APCER ไปโชว์
+- **วันเดโมห้าม push ขึ้น `Dev`** — CD deploy ใหม่ = `ANTISPOOF` กลับเป็นค่าใน manifest (`log`) และ pod restart กลางเดโม
+- ตรวจดิสก์ VM: `df -h /` และ `docker system df` (เหลือน้อย → ดูแถว "ดิสก์เต็ม / pod ถูก Evicted" ก่อนลบอะไร)
+- ทำเช็คลิสต์กล้อง (ด้านบน) ให้ครบ 30 นาทีก่อนเดโม
+
+ทางสำรอง:
+1. อัดวิดีโอรอบ A + B ไว้ก่อน (เน็ต / กล้อง / Tailscale มีปัญหา = เปิดวิดีโอ)
+2. ไม่สลับโหมด: อยู่ `log` ตลอด เปิด log คู่กับหน้าห้อง → รูปบนมือถือได้ liveness ต่ำกว่า 0.7 แต่ยังเช็คชื่อ (log บอก "ถ้าเปิด on จะไม่ส่ง") · ไม่ต้อง restart แต่เห็นภาพน้อยกว่า
+
+ปัญหาที่ยังต้องหาคำตอบ (บอกกรรมการ):
+1. เกณฑ์ 0.7 ยังไม่ได้ปรับจากข้อมูลจริง → ต้องวัด BPCER (คนจริงถูกปฏิเสธ) / APCER (ภาพหลอกผ่าน) กับกล้องห้องจริง
+2. กล้อง Pi 720p + นั่งไกล = ใบหน้าเล็ก → crop 80×80 คุณภาพต่ำ คะแนนไม่น่าเชื่อ · แสงย้อน / แสงน้อยทำให้คนจริงถูกปฏิเสธ
+3. ยังไม่ได้ทดสอบการหลอกแบบอื่น: จอความละเอียดสูง, วิดีโอ, หน้ากาก, แว่น / หน้ากากอนามัย
+4. โมเดลเทรนจากกล้อง / ข้อมูลชุดอื่น · ใช้โมเดลตัวเดียว (ต้นฉบับใช้ V2 + V1SE รวมกัน)
+5. ภาระ CPU: ตรวจทุกใบหน้าทุกเฟรม · หลายคนในเฟรมช้าลงเท่าไร (ดู `/metrics`)
+6. โหมด `on` โหลดโมเดลไม่ได้ = ปฏิเสธทุกคน (fail closed) — ยอมรับความเสี่ยงนี้ในการใช้งานจริงไหม
+
 **ตัวอ่านกล้องของ ai-service** (`CAMERA_WORKER=true` ใน `k8s/base/ai-service.yaml`): อ่าน `rtsp://mediamtx.media.svc.cluster.local:8554/<stream_path>` ของทุกกล้องใน DB → เช็คชื่อผ่าน `/api/internal/**` + heartbeat (ป้าย "กล้องออนไลน์" เป็นสถานะจริงแล้ว: กล้องที่ไม่มี path ใน MediaMTX = `no_signal`) · ต้องมี `FACE_EMBEDDING_KEY` ใน `secret.env` (ค่าเดียวกับ backend) · ดูสถานะ:
 ```bash
 kubectl -n uat exec deploy/ai-service -- python -c "import urllib.request as u;print(u.urlopen('http://localhost:8080/cameras/status').read().decode())"
 kubectl -n uat logs deploy/ai-service | grep -E 'camera|gallery'
 ```
-- ลองเช็คชื่อด้วยกล้อง Pi บน uat (ข้อมูล mock ชุดเล็ก: INT201-001 เรียนห้อง 4303): (1) `mediamtx.yml` มี `room-4303` ดึงจาก Pi (2) อาจารย์ / admin เปิดหน้าห้อง 4303 แล้วกด "เริ่มคาบตอนนี้" (หรือ `03_demo_live_session.sql`) (3) ลงทะเบียนใบหน้าจริงด้วย 66130500013 / 36 / 41 (4) ยืนหน้ากล้อง → หน้าห้อง 4303 ขึ้นเช็คชื่อ
-- embedding ใน `02_seed_mock.sql` เป็นไบต์สุ่ม → ถอดไม่ได้ (log WARN) จับคู่ได้เฉพาะคนที่ลงทะเบียนจริง
+- ลองเช็คชื่อด้วยกล้อง Pi บน uat (ข้อมูลเดโม: ห้อง 4303 มี INT203 จันทร์ / INT201 อังคาร / INT202 ศุกร์ · ดู `backend/db/README.md`): (1) `mediamtx.yml` มี `room-4303` ดึงจาก Pi (2) อาจารย์ / admin เปิดหน้าห้อง 4303 แล้วกด "เริ่มคาบตอนนี้" (หรือ `03_demo_live_session.sql`) (3) ลงทะเบียนใบหน้าจริงด้วยบัญชีนักศึกษาที่ลงวิชานั้น เช่น 66130500013 / 36 / 41 (4) ยืนหน้ากล้อง → หน้าห้อง 4303 ขึ้นเช็คชื่อ
+- `02_seed_mock.sql` ไม่มีข้อมูลใบหน้า / consent → กล้องจับคู่ได้เฉพาะคนที่ลงทะเบียนใบหน้าผ่านหน้าเว็บ (reset uat = ต้องลงทะเบียนใหม่)
 
 **ยังไม่ได้ทำ:** ภาพ (UDP 8189) ไปถึงเฉพาะเครื่องในคณะ / VPN (คนนอกคณะต้องใช้ HLS fallback)
 
@@ -266,12 +477,76 @@ kubectl -n uat logs deploy/ai-service | grep -E 'camera|gallery'
 
 - **prod ไม่มีข้อมูลเริ่มต้น** (ไม่มี seed) ต้องเพิ่มเองก่อนใช้: บัญชี admin (`users`), ภาคเรียน (`semesters`), ข้อความยินยอม (`consent_versions` ที่ `is_current = true`) · admin คนแรก: `k8s/sql/prod-first-admin.sql` · prod ไม่มีบัญชีทดสอบ — ผู้ใช้พิมพ์อีเมล / รหัสผ่านเอง ห้ามใช้ `Password@123`
 - `FACE_EMBEDDING_KEY` ห้ามเปลี่ยนหลังมีข้อมูลใบหน้า (ถอดรหัส embedding เดิมไม่ได้) · **สำรอง `secret.env` ของแต่ละ namespace ไว้นอก VM** (เช่น password manager ของทีม) ห้ามใส่ใน git หรือ README
+- `NEW_STUDENT_PASSWORD` (E2 · รหัสผ่านเริ่มต้นของบัญชีนักศึกษาที่ backend สร้างตอนเพิ่มเข้ากลุ่ม): **uat เท่านั้น** อ่านจาก `secret.env` (optional — ไม่มี key = สร้างบัญชีใหม่ไม่ได้) · prod ห้ามตั้ง (`deploy.sh prod` หยุดถ้ามี) · เพิ่มใน uat บน VM (ไม่แสดงค่า · ไม่เขียนทับ):
+  ```bash
+  f=~/bangmod-cd/secrets/uat.env
+  if grep -q '^NEW_STUDENT_PASSWORD=' "$f"; then echo "มีอยู่แล้ว — ไม่แก้"; else
+    read -rsp 'NEW_STUDENT_PASSWORD (uat): ' P; echo
+    [ -n "$(tail -c1 "$f")" ] && echo >> "$f"; [ -n "$P" ] && printf 'NEW_STUDENT_PASSWORD=%s\n' "$P" >> "$f"; unset P
+  fi; chmod 600 "$f"; grep -c '^NEW_STUDENT_PASSWORD=.' "$f"          # ต้องได้ 1
+  ~/bangmod-cd/bin/deploy.sh uat                                       # Secret ใน cluster สร้างตอน apply → rollout restart อย่างเดียวไม่ได้ค่าใหม่
+  kubectl -n uat exec deploy/backend -- sh -c 'test -n "$NEW_STUDENT_PASSWORD" && echo set || echo missing'
+  ```
 - backend ต้องมี replica เดียว (SSE อยู่ในหน่วยความจำ) · Deployment ตั้ง `strategy: Recreate` ไว้แล้ว
 - MediaMTX อยู่ใน `k8s/mediamtx/` แยกจาก overlays (namespace `media` · apply เอง ไม่อยู่ใน CD) · ภาพสด (B2) ใช้ `MEDIA_BASE_URL` = `<VITE_BASE>media` ผ่าน NGINX ของ frontend (hostPort 8889 ไว้ตรวจจากนอก cluster)
 - HTTPS ที่ผู้ใช้เห็นมาจาก bscit (ใบ GlobalSign ของคณะ) · Traefik บน VM รับ HTTP จาก bscit — กล้องในเบราว์เซอร์ (หน้าลงทะเบียนใบหน้า) ต้องใช้ HTTPS ยกเว้น localhost
 - HTTPS ตรงที่ VM (`https://cp26ms3.sit.kmutt.ac.th/capstone26/cp26ms3/<ns>/` · ใบจาก SITCertAuthCA) เตรียมไว้แล้วแต่ยังไม่เปิด — ขั้นตอนอยู่ในคอมเมนต์ของ `k8s/base/ingress.yaml` · ใช้ได้เฉพาะในคณะ / VPN และเครื่องที่ไม่ได้ติดตั้ง SITCertAuthCA จะขึ้นเตือน
 
 ## บันทึกการทำงาน (Changelog)
+
+### 2026-11-28 — ขั้นตอนเดโมกันภาพหลอก 5 นาที + ตารางโมเดลตาม `864805d`
+- **ทำอะไร:** หัวข้อ "เดโมกันภาพหลอก ให้กรรมการดู": image เดียว สลับ `ANTISPOOF` log → on ด้วย `kubectl set env` · ตารางเวลา 5 นาที (รอบ A ไม่ปฏิเสธ / รอบ B ปฏิเสธ · ใช้นักศึกษาคนละคน) · คำสั่งดู log คะแนน · สิ่งที่ต้องเตรียม (ซ้อมจับเวลา, ลงทะเบียน X / Y, วัด BPCER / APCER, ห้าม push วันเดโม, ตรวจดิสก์) · ทางสำรอง · ปัญหาที่ต้องหาคำตอบ 6 ข้อ · ตารางโมเดลเพิ่ม `2.7_80x80_MiniFASNetV2.onnx` + โหมด log / on / off แทนข้อความ "เลิกใช้" (ไม่ตรงกับโค้ดแล้ว)
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** เดโม 30 พ.ย. ต้องให้กรรมการเห็นความต่างระหว่างมี / ไม่มี anti-spoofing ในเวลา ~5 นาที โดยไม่เพิ่ม image (ดิสก์ VM จำกัด)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ข้อความ log ที่ใช้ grep อ่านจาก `ai-service/camera_worker.py`, `main.py`, `vision.py` ของ `864805d` · ยังไม่ได้ซ้อมบน VM (ไม่รู้เวลา restart ai-service) · `kubectl set env` ทำให้ Deployment ต่างจาก manifest จน CD deploy ครั้งถัดไป · รายการ Changelog 2026-11-27 "เอา MiniFASNet ออก" ถูก `864805d` แทนที่แล้ว
+
+### 2026-11-28 — แก้คำอธิบายข้อมูล mock ในหัวข้อกล้อง Pi
+- **ทำอะไร:** หัวข้อทดสอบกล้อง Pi บน uat: เปลี่ยน "ข้อมูล mock ชุดเล็ก: INT201-001" เป็นข้อมูลเดโมปัจจุบัน (ห้อง 4303 มี INT203 จ. / INT201 อ. / INT202 ศ.) และ "embedding ใน `02` เป็นไบต์สุ่ม" เป็น "`02` ไม่มีข้อมูลใบหน้า / consent ต้องลงทะเบียนผ่านหน้าเว็บ"
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** ตรวจบัญชี / ข้อมูลทดสอบเทียบกับ seed (2026-11-28 · งานของ DB ตามที่ผู้ใช้สั่ง) — 2 บรรทัดนี้อ้างข้อมูล mock ชุดเก่า
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** แก้เฉพาะ 2 บรรทัดนี้ ไม่แตะขั้น deploy
+
+### 2026-11-27 — เอา MiniFASNet (anti-spoofing) ออกจาก deploy
+- **ทำอะไร:** `k8s/base/ai-service.yaml` ลบ env `ANTISPOOF`, `ANTISPOOF_MIN_REAL`, `ANTISPOOF_MODEL_V2`, `ANTISPOOF_MODEL_V1SE` (env อื่น, volume `models` → hostPath `/opt/bangmod/models`, probe, resources คงเดิม) · `models/fetch-models.sh` ไม่ดาวน์โหลด `minifasnet_v2.onnx` / `minifasnet_v1se.onnx` แล้ว (เหลือ YOLO + SFace) · README: ตารางโมเดลเหลือ 2 ไฟล์, ลำดับหลัง push ข้อ b / e ไม่อ้าง MiniFASNet
+- **ไฟล์ที่เกี่ยวข้อง:** `k8s/base/ai-service.yaml`, `models/fetch-models.sh`, `README.md`
+- **เหตุผล:** ai-service เลิกใช้ liveness / anti-spoofing (เหลือ YOLO face, SFace, ตรวจคุณภาพภาพ, ตรวจว่าเป็นคนเดียวกัน, ตัวอ่านกล้อง)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ไม่มี MiniFASNet ใน Dockerfile (โมเดลไม่อยู่ใน image), GitHub Actions (`database.yml`, `frontend.yml`), `build-images.sh`, `cd/*.sh`, overlay uat / prod — ไม่ต้องแก้ · **โค้ด ai-service (`vision.py` / `main.py`) ณ commit `f46e527` ยังมี anti-spoofing อยู่ และค่าเริ่มต้นคือ `ANTISPOOF=on` + path `/models/minifasnet_*.onnx`** → ถ้า deploy manifest นี้ก่อนโค้ด AI ถูกแก้ และไฟล์ยังอยู่บน VM = anti-spoofing ยังทำงาน (ถ้าไม่มีไฟล์ = ปิดเอง pod ยังขึ้น) · ตรวจด้วย PyYAML + `bash -n` (เครื่องที่แก้ไม่มี kubectl / kustomize) · ไฟล์ MiniFASNet บน VM ลบเองหลังโค้ด AI ใหม่ขึ้น: `rm /opt/bangmod/models/minifasnet_v2.onnx /opt/bangmod/models/minifasnet_v1se.onnx`
+
+### 2026-11-26 — SQL เพิ่มอาจารย์ / นักศึกษาบน prod
+- **ทำอะไร:** เพิ่ม `k8s/sql/prod-add-lecturer.sql` (แบบเดียวกับ `prod-first-admin.sql`: ค่าผ่าน `\set`, รหัสผ่าน stdin ≥ 12 ตัว ห้าม `Password@123`, BCrypt cost 10 · อีเมลเป็นอาจารย์อยู่แล้ว = ไม่แก้ · เป็น role อื่น = error) และ `k8s/sql/prod-add-students.sql` (CSV ส่งเป็น base64 ใน `\set` · หัวเดียวกับ template E2 เรียงคอลัมน์แบบไหนก็ได้ · ตรวจรหัส 11 หลัก / email ตรงรหัส / ชื่อ–นามสกุล / ความยาว / ซ้ำในไฟล์ · รหัส+อีเมลมีอยู่แล้ว = ข้าม · รหัสหรืออีเมลชนบัญชีอื่น = error · มี error = ไม่บันทึกทั้งไฟล์ · `dry_run` · สรุป insert / skip / error · faculty + entry_year จากรหัส · ไม่ลงกลุ่มเรียน) · ทั้งสองไฟล์หยุดเมื่อไม่มี schema / DB มีข้อมูล mock · ขั้น 5 ของ "Deploy prod ครั้งแรก" เพิ่ม (ค)–(จ)
+- **ไฟล์ที่เกี่ยวข้อง:** `k8s/sql/prod-add-lecturer.sql`, `k8s/sql/prod-add-students.sql`, `README.md`
+- **เหตุผล:** prod ไม่มี API สร้างบัญชีอาจารย์ / นักศึกษา (E2 สร้างได้เฉพาะ local / uat) → admin สร้างรายวิชาไม่ได้และไม่มีนักศึกษาให้ลงกลุ่ม · ผู้ใช้เลือกให้ทำเป็น SQL
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ทดสอบกับ PostgreSQL ชั่วคราวแบบ prod (`01` + `prod-first-setup` + `prod-first-admin`) + backend จริง: login admin / อาจารย์ / นักศึกษาที่สร้างได้ · admin สร้างรายวิชาโดยเลือกอาจารย์ที่สร้างได้ · อาจารย์เพิ่มนักศึกษาที่ import เข้ากลุ่มผ่าน E2 ได้ (`insert`) · CSV มี BOM / CRLF / ช่องมี `,` ในเครื่องหมายคำพูด / เรียงคอลัมน์ต่าง / แถวว่าง ถูกต้อง · แถวผิด 6 แบบถูกจับ · รันซ้ำ = ข้าม · ยังไม่มีหน้าเปลี่ยนรหัสผ่าน — รหัสชั่วคราวใช้ได้ตลอด
+
+### 2026-11-26 — SQL ข้อมูลเริ่มต้นของ prod (ภาคเรียน / consent / ห้อง)
+- **ทำอะไร:** เพิ่ม `k8s/sql/prod-first-setup.sql`: ภาคเรียนปัจจุบัน (ค่าใน `\set` · ตรวจว่าวันสิ้นภาคยังไม่ผ่าน), `consent_versions` ฉบับปัจจุบัน (ชื่อฉบับ + sha256 ของ `consent-text.js` จาก `origin/main` ส่งเข้ามาตอนรัน · ฉบับเดิมเลิกเป็นปัจจุบันแต่ไม่ลบ · ชื่อฉบับซ้ำแต่ hash ต่าง = error), ห้อง 4301–4305, กล้อง 4303 (`with_camera` ไม่บังคับ) · หยุดเมื่อไม่มี schema / เป็น DB ที่มีข้อมูล mock · รันซ้ำได้ · ตารางไฟล์ + ขั้น 5 ของ "Deploy prod ครั้งแรก" อัปเดตตาม
+- **ไฟล์ที่เกี่ยวข้อง:** `k8s/sql/prod-first-setup.sql`, `README.md`
+- **เหตุผล:** CLAUDE.md ข้อ 17 — prod ไม่มี seed ต้องมีภาคเรียน + consent ก่อนใช้ และไม่มีหน้าเว็บเพิ่มห้อง / ภาคเรียน · ไฟล์อยู่นอก `backend/db/` จึงไม่ทำให้ CD หยุด
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ทดสอบกับ PostgreSQL ชั่วคราว (`01` อย่างเดียวแบบ prod): รันครั้งแรก / ซ้ำ / hash ต่าง (error) / เปลี่ยนเป็น v2 / เปิดกล้อง / ลืมส่งค่า (error) / DB mock (error) · `prod-first-admin.sql` ยังตรง schema (ทดสอบแล้ว) · วันเปิด–ปิดภาคเริ่มต้น (2026-08-03 → 2026-12-18) เป็นค่าประมาณ ต้องตรวจกับปฏิทินจริง · consent v1 ยังเป็นร่าง ใช้กับเดโมเท่านั้น · prod ยังสร้างบัญชีอาจารย์ / นักศึกษาไม่ได้
+
+### 2026-11-26 — ตารางโมเดล MiniFASNet + ลำดับอัปเดต uat หลัง push ชุด E2 / anti-spoofing / seed เดโม
+- **ทำอะไร:** ตารางโมเดลเพิ่ม `minifasnet_v2.onnx`, `minifasnet_v1se.onnx` (ที่มา / สัญญาอนุญาต / SHA-256 จาก `models/fetch-models.sh`) + คำอธิบาย env `ANTISPOOF` (on / log / off), `ANTISPOOF_MIN_REAL` 0.7 จาก `k8s/base/ai-service.yaml` · หัวข้อใหม่ "ลำดับหลัง push ชุด E2 + anti-spoofing + seed เดโม": a) `NEW_STUDENT_PASSWORD` b) โมเดลด้วย `git archive` → `fetch-models.sh` c) reset DB uat ตาม `backend/db/README.md` d) `ALLOW_DB_CHANGE=1 deploy.sh uat` e) ตรวจผล
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** commit `7239079`, `e16d4d0`, `2eef1ff` ต้องทำบน VM ก่อน uat ใช้ได้ครบ (`2eef1ff` แก้ `backend/db/` → CD หยุด)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ข้อความ log ที่ใช้ตรวจอ่านจาก `ai-service/vision.py` / `main.py` · ยังไม่ได้รันบน VM · reset DB ลบใบหน้าเดิม ต้องลงทะเบียนทีมใหม่ก่อนเดโมกล้อง
+
+### 2026-11-26 — `NEW_STUDENT_PASSWORD` จาก secret (uat เท่านั้น)
+- **ทำอะไร:** backend อ่าน `NEW_STUDENT_PASSWORD` จาก `app-secret` แบบ `optional: true` · `secret.env.example` ของ uat มีบรรทัดตัวอย่าง (ไม่มีค่า) · prod example เขียนว่าห้ามใส่ · `deploy.sh prod` หยุดถ้า `secrets/prod.env` มีค่านี้ · คำสั่งเพิ่ม key บน VM ใน "ข้อควรรู้"
+- **ไฟล์ที่เกี่ยวข้อง:** `k8s/base/backend.yaml`, `k8s/overlays/uat/secret.env.example`, `k8s/overlays/prod/secret.env.example`, `cd/deploy.sh`, `README.md`
+- **เหตุผล:** BE E2 สร้างบัญชีนักศึกษาใหม่ได้เมื่อตั้งค่านี้ (ดู `backend/README.md`) · เป็นรหัสผ่านจึงไม่ใส่ใน ConfigMap · prod ไม่มีค่า = ปลอดภัย
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ตรวจ YAML ด้วย PyYAML + `bash -n` + ทดสอบ pattern ของ grep (มีค่า = หยุด · ว่าง / คอมเมนต์ / ไม่มี = ผ่าน) · ยังไม่ได้รัน kustomize (ไม่มีในเครื่อง) · ผู้ใช้ต้องเพิ่ม key ใน `~/bangmod-cd/secrets/uat.env` บน VM เอง แล้ว `deploy.sh uat` (หรือเพิ่มก่อน push commit นี้ CD จะใช้ค่าใหม่เอง)
+
+### 2026-11-26 — เตรียม prod ผ่าน bscit + MediaMTX บน Pi เป็น systemd + เช็คลิสต์กล้องวันเดโม
+- **ทำอะไร:** overlay prod: `CORS_ORIGINS=https://bscit.sit.kmutt.ac.th` (เอา localhost ออก) + `MEDIA_BASE_URL=/capstone26/cp26ms3/prod/media` + คอมเมนต์ CORS ที่ค้าง · เพิ่ม `pi/mediamtx.service` · README: หัวข้อ "Deploy prod ครั้งแรก (ผ่าน CD)", "MediaMTX บน Pi เป็น systemd", "เช็คลิสต์ก่อนเดโมกล้อง", สาเหตุที่ต่อแบบวงเดียวกันไม่ติด + คำสั่งตรวจ
+- **ไฟล์ที่เกี่ยวข้อง:** `k8s/overlays/prod/kustomization.yaml`, `pi/mediamtx.service`, `README.md`
+- **เหตุผล:** เดโม 30 พ.ย. บน VM คณะ ต้องขึ้น prod ได้จริง · กล้องต้องเปิดเองหลังบูต
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** ตรวจ YAML ด้วย PyYAML เท่านั้น (เครื่องที่แก้ไม่มี kubectl / kustomize) · `frontend/.env.production` ยังเป็น `VITE_BASE=/prod/` ต้องแก้ (งาน frontend) ก่อน `deploy.sh prod` · `deploy.sh prod` ใช้ `origin/main` → ต้อง merge `Dev` → `main` ก่อน · bscit `/capstone26/cp26ms3/prod/` ได้ 503 `no available server` (Traefik) = อาจมี Ingress prod ค้างใน cluster ต้องดูบน VM · unit systemd ยังไม่ได้ทดสอบบน Pi จริง
+
+### 2026-11-25 — ปรับ README ให้ตรงกับโค้ดปัจจุบัน
+- **ทำอะไร:** แผนภาพเพิ่ม `<base>media/*` → MediaMTX และ Pi → MediaMTX → ai-service · Deploy ครั้งแรกข้อ 2: `MEDIA_BASE_URL` เป็น `<VITE_BASE>media` (ไม่ใช่ `:8889`) · ทดสอบลงทะเบียนใบหน้าใช้บัญชีทีม + เปิดผ่าน bscit (HTTPS) ปุ่มเปิดกล้องใช้ได้ · หมายเหตุโมเดล: ตัวอ่านกล้อง realtime ทำแล้ว
+- **ไฟล์ที่เกี่ยวข้อง:** `README.md`
+- **เหตุผล:** ข้อความเดิมล้าสมัย (บัญชี `69130500011` ไม่มีใน seed ชุดใหม่ · ai-service จับคู่ realtime แล้ว)
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** หัวเอกสารแก้ "ไม่ต้องตั้ง CORS" เป็นคำอธิบาย `CORS_ORIGINS` (ไม่มี preflight แต่ backend ตรวจ `Origin` → เปิดผ่าน bscit ต้องใส่โดเมน bscit) + ตารางว่าเปิดจากไหนต้องตั้งอะไร + คำสั่งตรวจ (ยืนยันจากโค้ดโดย DevOps) · คอมเมนต์ใน `k8s/overlays/prod/kustomization.yaml` DevOps แก้แยก
 
 ### 2026-11-25 — ขั้นตอนทดสอบกล้อง: เริ่มคาบจากหน้าเว็บ
 - **ทำอะไร:** ขั้นตอน "ลองเช็คชื่อด้วยกล้อง Pi บน uat" ใช้ปุ่ม "เริ่มคาบตอนนี้" ในหน้าห้องแทนการรัน SQL

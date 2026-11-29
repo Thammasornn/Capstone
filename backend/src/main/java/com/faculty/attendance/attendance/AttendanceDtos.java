@@ -18,6 +18,15 @@ public final class AttendanceDtos {
                                            String status, LocalDateTime checkInTime, LocalDateTime checkOutTime,
                                            String source, String reason, UUID recordedBy) {}
 
+    /** DELETE .../attendance/{studentId} — ปรับกลับเป็น "ยังไม่เข้า" (ลบแถว) · reason บังคับ */
+    public record ClearAttendanceRequest(String reason) {}
+
+    /** previous = ผลที่ถูกลบ (null = ไม่มีแถวอยู่แล้ว · cleared = false) */
+    public record ClearedRecord(String status, String source, LocalDateTime checkInTime) {}
+
+    public record ClearAttendanceResponse(UUID sessionId, UUID studentId, String studentCode, String studentName,
+                                          boolean cleared, ClearedRecord previous) {}
+
     // ---- AI Service -> backend (/api/internal/**) ----
 
     /** heartbeat ของกล้อง · status = live | no_signal */
@@ -31,7 +40,8 @@ public final class AttendanceDtos {
 
     /**
      * result: checked_in (บันทึกครั้งแรก) | seen (อัปเดต last_seen_at) | ignored
-     * reason (เมื่อ ignored): no_session | camera_disabled | not_enrolled | no_consent | check_in_closed | manual_record
+     * reason (เมื่อ ignored): no_session | camera_disabled | not_enrolled | no_consent | check_in_closed |
+     * manual_record (อาจารย์บันทึกแล้ว) | import_record (มีผลจากการนำเข้าไฟล์แล้ว)
      */
     public record SightingResult(String result, String reason, UUID sessionId, String status) {}
 }
