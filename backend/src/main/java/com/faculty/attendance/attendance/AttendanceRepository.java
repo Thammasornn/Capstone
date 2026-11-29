@@ -124,6 +124,12 @@ public class AttendanceRepository {
                 """, sessionId, studentId, status, checkInTime, recordedBy, reason);
     }
 
+    /** ลบผลเช็คชื่อของนักศึกษาในคาบ (ทุก source) → "ยังไม่เข้า" · คืน true ถ้ามีแถวถูกลบ */
+    public boolean deleteRecord(UUID sessionId, UUID studentId) {
+        return jdbc.update("DELETE FROM attendance_records WHERE session_id = ? AND student_id = ?",
+                sessionId, studentId) == 1;
+    }
+
     /** กล้องเห็นครั้งแรก · คืน false ถ้ามีแถวอยู่แล้ว (ไม่เขียนทับ) */
     public boolean insertCamera(UUID sessionId, UUID studentId, String status, OffsetDateTime seenAt,
                                 BigDecimal matchScore) {

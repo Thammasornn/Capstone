@@ -18,6 +18,15 @@ public final class AttendanceDtos {
                                            String status, LocalDateTime checkInTime, LocalDateTime checkOutTime,
                                            String source, String reason, UUID recordedBy) {}
 
+    /** DELETE .../attendance/{studentId} — ปรับกลับเป็น "ยังไม่เข้า" (ลบแถว) · reason บังคับ */
+    public record ClearAttendanceRequest(String reason) {}
+
+    /** previous = ผลที่ถูกลบ (null = ไม่มีแถวอยู่แล้ว · cleared = false) */
+    public record ClearedRecord(String status, String source, LocalDateTime checkInTime) {}
+
+    public record ClearAttendanceResponse(UUID sessionId, UUID studentId, String studentCode, String studentName,
+                                          boolean cleared, ClearedRecord previous) {}
+
     // ---- AI Service -> backend (/api/internal/**) ----
 
     /** heartbeat ของกล้อง · status = live | no_signal */
