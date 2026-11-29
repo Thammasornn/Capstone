@@ -31,7 +31,9 @@ import SessionAdjustMenu from '@/entities/attendance/components/SessionAdjustMen
 import AttendanceImportWizard from '@/entities/attendance/components/AttendanceImportWizard.vue'
 import { describeImportResult } from '@/entities/attendance/import'
 import { endSessionNow, getLiveRoster, getRoom, getRooms } from '../api'
-import { describeStartResult } from '../start-session-plan'
+import { bangkokClock, describeStartResult } from '../start-session-plan'
+import { applyManualResult } from '../roster-update'
+import { timeToMinutes } from '@/shared/utils/datetime'
 import { useRoomEvents } from '../composables/useRoomEvents'
 import CameraStatusBadge from '../components/CameraStatusBadge.vue'
 import LiveCameraPlayer from '../components/LiveCameraPlayer.vue'
@@ -141,17 +143,26 @@ const counts = computed(() => {
 
 const editing = ref(/** @type {any} */ (null))
 const dialogOpen = ref(false)
+/** "ยังไม่เข้า" ใช้ได้เฉพาะคาบที่กำลังเรียนและยังไม่ถึงเวลาปิดเช็คชื่อ (เวลาไทย) — ตรวจตอนเปิด dialog */
+const allowNotYet = ref(false)
+function checkInStillOpen() {
+  const s = session.value
+  const closes = timeToMinutes(s?.checkInCloses)
+  if (!s || closes === null || !sessionDate.value) return false
+  const clock = bangkokClock()
+  return clock.date === sessionDate.value && clock.minutes < closes
+}
 function openEdit(row) {
   editing.value = row
+  allowNotYet.value = checkInStillOpen()
   dialogOpen.value = true
 }
 function onSaved(result) {
-  roster.value = roster.value.map((r) =>
-    r.studentId === result.studentId
-      ? { ...r, status: result.status, checkInTime: result.checkInTime, source: result.source }
-      : r,
+  roster.value = applyManualResult(roster.value, result)
+  toast.show(
+    result.cleared ? 'ลบผลเช็คชื่อแล้ว · กล้องเช็คชื่อคนนี้ได้อีก' : 'บันทึกการเช็คชื่อแล้ว',
+    { tone: 'success' },
   )
-  toast.show('บันทึกการเช็คชื่อแล้ว', { tone: 'success' })
 }
 
 // ---------- เริ่ม / จบคาบ ----------
@@ -329,6 +340,7 @@ const liveLabel = computed(
         :session-id="session.sessionId"
         :session-date="sessionDate"
         :student="editing"
+        :allow-not-yet="allowNotYet"
         @saved="onSaved"
       />
     </template>

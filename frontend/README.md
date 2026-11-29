@@ -78,6 +78,16 @@ docker run -p 8080:80 -e BACKEND_URL=http://10.0.0.5:8081 bangmod-frontend:prod 
 
 ## บันทึกการทำงาน (Changelog)
 
+### 2026-11-29 — frontend: เช็คชื่อด้วยมือ — ตัวเลือก "ยังไม่เข้า" (ลบผล ให้กล้องเช็คชื่อได้อีก)
+- **ทำอะไร:**
+  - `ManualAttendanceDialog`: prop `allowNotYet` → เพิ่มตัวเลือก "ยังไม่เข้า" (ค่าในฟอร์ม `not_yet` ไม่ได้เพิ่มใน `ATTENDANCE_STATUS` เพราะไม่ใช่สถานะจาก API) · แสดงเฉพาะคนที่มีผลอยู่แล้ว (มี `source`) · เลือกแล้วซ่อนช่องเวลา + คำอธิบาย "ลบผลเช็คชื่อเดิม กล้องจะเช็คชื่อคนนี้ได้อีก" · ยังบังคับเหตุผล · 409 แสดงข้อความจาก backend ใน dialog (`normalizeError`) · คนที่ยังไม่เข้าอยู่แล้ว ค่าเริ่มต้นยังเป็น "ตรงเวลา" เหมือนเดิม
+  - `entities/attendance/api.js`: `clearAttendance` → `DELETE /class-sessions/{sessionId}/attendance/{studentId}` body `{ reason }`
+  - `RoomLivePage`: เปิด dialog แล้วส่ง `allowNotYet` เมื่อคาบวันนี้ (เวลาไทย) ยังไม่ถึงเวลาปิดเช็คชื่อ (`currentSession.checkInCloses`) · หลังสำเร็จแถวกลายเป็น "ยังไม่เข้า" ทันที (`room-monitor/roster-update.js` `applyManualResult`) + toast "ลบผลเช็คชื่อแล้ว · กล้องเช็คชื่อคนนี้ได้อีก" · Session Report ไม่แสดงตัวเลือกนี้
+  - Vitest `tests/unit/manual-not-yet.test.js` (4 ข้อ · MSW `server.use` ใน test): ตัวเลือกแสดงเฉพาะ Room Live + คนที่มีผล, ส่ง DELETE พร้อมเหตุผล (ไม่มีเหตุผล = ไม่ส่ง), แถวกลายเป็นยังไม่เข้า, 409 แสดงข้อความ
+- **ไฟล์ที่เกี่ยวข้อง:** `src/entities/attendance/components/ManualAttendanceDialog.vue`, `src/entities/attendance/api.js`, `src/features/room-monitor/pages/RoomLivePage.vue`, `src/features/room-monitor/roster-update.js` (ใหม่), `tests/unit/manual-not-yet.test.js` (ใหม่)
+- **เหตุผล:** อาจารย์ต้องแก้กรณีกล้อง / การเช็คชื่อด้วยมือบันทึกผิดคน ให้กลับเป็นยังไม่เข้าและให้กล้องเช็คชื่อได้ใหม่ระหว่างช่วงเช็คชื่อ
+- **หมายเหตุ / สิ่งที่ต้องทำต่อ:** path / body ตรงกับ `AttendanceController` ที่ BE กำลังทำ (ยังไม่ commit ตอนที่ทำ) · ยังไม่ได้ทดสอบกับ backend จริงในเบราว์เซอร์
+
 ### 2026-11-27 — frontend: เริ่มคาบตอนนี้ — ยืนยันก่อนเปิดคาบเดิมของวันนี้ + เตือนนอกเวลาเรียน
 - **ทำอะไร:**
   - `StartSessionDialog` (Room Live): เลือกกลุ่มเรียนแล้วโหลดคาบของกลุ่ม (`GET /sections/{id}/sessions` · `getSectionSessions` ใน `room-monitor/api.js`) หาคาบของวันนี้ตามเวลาไทย (Asia/Bangkok): คาบวันนี้จบแล้ว → ข้อความยืนยัน + ปุ่ม "เปิดคาบอีกครั้ง" · กำลังเรียนห้องอื่น → "ย้ายมาห้องนี้" · กำลังเรียนห้องนี้ / ยกเลิกแล้วมีคาบชดเชย → บอกเหตุผลและปิดปุ่ม · ยกเลิกไว้ (ไม่มีชดเชย) → บอกว่าจะคืนคาบ · โหลดคาบไม่ได้ → ยังกดเริ่มได้ (backend ตรวจซ้ำ)

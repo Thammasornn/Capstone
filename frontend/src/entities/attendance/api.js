@@ -14,6 +14,15 @@ export async function setManualAttendance(sessionId, studentId, body) {
 }
 
 /**
+ * "ยังไม่เข้า" — ลบผลเช็คชื่อของนักศึกษาในคาบที่กำลังเรียน ให้กล้องเช็คชื่อคนนี้ได้อีก (Room Live เท่านั้น)
+ * DELETE /class-sessions/{sessionId}/attendance/{studentId} body { reason } (บังคับ)
+ * 409 = ปิดเช็คชื่อแล้ว / คาบไม่ได้กำลังเรียน (ข้อความจาก backend) · สำเร็จแล้ว backend ส่ง SSE check_in (absent, source null)
+ */
+export async function clearAttendance(sessionId, studentId, reason) {
+  await http.delete(`/class-sessions/${sessionId}/attendance/${studentId}`, { data: { reason } })
+}
+
+/**
  * ปรับเวลาคาบที่เริ่มแล้ว (คาบเดียว) — ใช้ทั้ง Room Live และ Session Report
  * เวลาเป็น "HH:mm" · reason บังคับ · dryRun: true = ดูผลก่อน ไม่บันทึก (Preview & Confirm)
  * 400 = เวลา / เหตุผลไม่ถูกต้อง · 403 = ไม่ใช่ผู้สอน · 409 = สถานะคาบไม่อนุญาต / เกิน 7 วัน / ห้องชน
